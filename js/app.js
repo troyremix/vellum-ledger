@@ -29,10 +29,11 @@ const ui = {
   showFilter: false,
   journalDay: null,
   selectedTxId: null,
+  editingInstId: null,
   lastPrintedId: null,
   captureText: '',
   capturePreview: null,
-  activeModal: null // null | 'keypad' | 'inspector' | 'settings' | 'budget' | 'add-card'
+  activeModal: null // null | 'keypad' | 'inspector' | 'settings' | 'budget' | 'add-card' | 'edit-inst'
 };
 
 function createEmptyDraft(overrides = {}) {
@@ -51,6 +52,7 @@ function createEmptyDraft(overrides = {}) {
     cardId: cards[0]?.id || '',
     category: 'dining',
     showCatPicker: false,
+    instInputMode: 'total', // 'total' | 'monthly'
     periods: 12,
     currentPeriod: 1,
     feeRate: 0,
@@ -163,6 +165,36 @@ function renderModal() {
         <button type="submit" class="btn-flat accent" style="width:100%">添加</button>
       </form>
     `;
+  } else if (ui.activeModal === 'edit-inst') {
+    const plan = state.installments.find((p) => p.id === ui.editingInstId);
+    if (!plan) {
+      ui.activeModal = null;
+      return renderModal();
+    }
+    titleEl.textContent = '修改分期计划';
+    bodyEl.innerHTML = `
+      <form id="edit-inst-form">
+        <div class="field-group">
+          <label class="field-label">分期名称</label>
+          <input class="field-input" name="title" value="${plan.title.replace(/"/g, '&quot;')}" required />
+        </div>
+        <div class="field-group">
+          <label class="field-label">每期月供金额（元）</label>
+          <input class="field-input mono" name="monthlyAmount" type="number" step="0.01" min="0.01" value="${plan.monthlyAmount}" required />
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <div class="field-group">
+            <label class="field-label">当前已还到第几期</label>
+            <input class="field-input mono" name="paidPeriods" type="number" min="1" max="36" value="${plan.paidPeriods}" required />
+          </div>
+          <div class="field-group">
+            <label class="field-label">总期数</label>
+            <input class="field-input mono" name="periods" type="number" min="2" max="36" value="${plan.periods}" required />
+          </div>
+        </div>
+        <button type="submit" class="btn-flat accent" style="width:100%">保存修改</button>
+      </form>
+    `;
   }
 }
 
@@ -268,12 +300,18 @@ function submitDraft() {
   let installmentPlan = null;
   let finalAmount = val;
   if (isInst) {
-    const monthly = Math.round(((val / draft.periods) + val * (draft.feeRate / 100)) * 100) / 100;
+    const isMonthly = draft.instInputMode === 'monthly';
+    const monthly = isMonthly
+      ? Math.round(val * 100) / 100
+      : Math.round(((val / draft.periods) + val * (draft.feeRate / 100)) * 100) / 100;
+    const totalAmt = isMonthly
+      ? Math.round(monthly * draft.periods * 100) / 100
+      : Math.round(val * 100) / 100;
     installmentPlan = {
-      totalAmount: val,
+      totalAmount: totalAmt,
       periods: draft.periods,
       currentPeriod: Math.min(draft.periods, Math.max(1, draft.currentPeriod || 1)),
-      feeRate: draft.feeRate,
+      feeRate: isMonthly ? 0 : draft.feeRate,
       monthlyAmount: monthly
     };
     finalAmount = monthly;
@@ -605,6 +643,11 @@ function setupEvents() {
         draft.cardId = actEl.dataset.cardId;
         renderModal();
         break;
+      case 'draft-inst-mode':
+        sound.playDetent();
+        draft.instInputMode = actEl.dataset.mode;
+        renderModal();
+        break;
       case 'draft-periods':
         sound.playDetent();
         draft.periods = Number(actEl.dataset.periods);
@@ -651,11 +694,25 @@ function setupEvents() {
         }
         break;
       }
+      case 'edit-installment':
+        sound.playDetent();
+        ui.editingInstId = actEl.dataset.instId;
+        ui.activeModal = 'edit-inst';
+        renderModal();
+        break;
       case 'settle-installment':
         sound.playStamp();
         store.settleInstallment(actEl.dataset.instId);
         showToast('已标记结清');
         renderAll();
+        break;
+      case 'delete-installment':
+        if (confirm('确定移除这条分期计划吗？')) {
+          sound.playTear();
+          store.deleteInstallment(actEl.dataset.instId);
+          showToast('分期已移除');
+          renderAll();
+        }
         break;
       case 'delete-card':
         sound.playTear();
@@ -772,6 +829,19 @@ function setupEvents() {
       sound.playStamp();
       ui.activeModal = null;
       showToast('信用卡已添加');
+      renderAll();
+    } else if (e.target.id === 'edit-inst-form') {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      store.updateInstallment(ui.editingInstId, {
+        title: fd.get('title'),
+        monthlyAmount: fd.get('monthlyAmount'),
+        paidPeriods: fd.get('paidPeriods'),
+        periods: fd.get('periods')
+      });
+      sound.playStamp();
+      ui.activeModal = null;
+      showToast('分期计划已更新');
       renderAll();
     }
   });

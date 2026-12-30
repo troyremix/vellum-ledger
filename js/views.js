@@ -387,9 +387,10 @@ export function renderInsightsView(state, ui) {
    TAB 3: 分期 · INSTALLMENTS & CREDIT CARDS
    ========================================================================== */
 export function renderCreditView(state) {
-  const active = state.installments.filter((p) => p.paidPeriods < p.periods);
-  const monthlyTotal = active.reduce((s, p) => s + p.monthlyAmount, 0);
-  const remainTotal = active.reduce((s, p) => s + p.monthlyAmount * (p.periods - p.paidPeriods), 0);
+  const active = state.installments.filter((p) => !p.settled && p.paidPeriods < p.periods);
+  const completed = state.installments.filter((p) => p.settled || p.paidPeriods >= p.periods);
+  const monthlyTotal = Math.round(active.reduce((s, p) => s + p.monthlyAmount, 0) * 100) / 100;
+  const remainTotal = Math.round(active.reduce((s, p) => s + p.monthlyAmount * (p.periods - p.paidPeriods), 0) * 100) / 100;
   const waterfall = computeInstallmentWaterfall(state.installments);
   const maxWf = Math.max(1, ...waterfall.map((w) => w.total));
 
@@ -401,9 +402,9 @@ export function renderCreditView(state) {
     <section class="card">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">
         <div>
-          <div style="font-size:12.5px;color:var(--ink-3)">进行中的分期月供</div>
+          <div style="font-size:12.5px;color:var(--ink-3)">进行中的分期月供（${active.length} 笔）</div>
           <div class="mono" style="font-size:32px;font-weight:600;margin-top:4px">¥${formatMoney(monthlyTotal)}<span style="font-size:13px;color:var(--ink-3);font-weight:400">/月</span></div>
-          ${remainTotal > 0 ? `<div class="card-sub">剩余待还总计 ¥${formatMoney(remainTotal)}</div>` : ''}
+          ${remainTotal > 0 ? `<div class="card-sub">后续剩余待还总计 ¥${formatMoney(remainTotal)}</div>` : ''}
         </div>
         <button class="btn-flat accent" style="height:38px" data-action="open-installment-keypad">+ 记分期</button>
       </div>
@@ -425,12 +426,16 @@ export function renderCreditView(state) {
         <div style="display:flex;flex-direction:column;gap:10px;margin-top:18px">
           ${active.map((plan) => {
             const remain = plan.periods - plan.paidPeriods;
+            const remainAmt = Math.round(remain * plan.monthlyAmount * 100) / 100;
             const cols = Math.min(plan.periods, 12);
             return `
               <div class="inst-item">
                 <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px">
-                  <strong style="font-size:14.5px">${escapeHTML(plan.title)}</strong>
-                  <span class="mono" style="font-weight:600;color:var(--accent)">¥${formatMoney(plan.monthlyAmount)}/月</span>
+                  <div>
+                    <strong style="font-size:14.5px">${escapeHTML(plan.title)}</strong>
+                    <div style="font-size:11.5px;color:var(--ink-3);margin-top:2px">总计 ¥${formatMoney(plan.totalAmount)} · 剩余约 ¥${formatMoney(remainAmt)}</div>
+                  </div>
+                  <span class="mono" style="font-weight:600;color:var(--accent);flex-shrink:0">¥${formatMoney(plan.monthlyAmount)}/月</span>
                 </div>
                 <div class="inst-ticks" style="grid-template-columns:repeat(${cols},1fr)">
                   ${Array.from({ length: plan.periods }).map((_, idx) => {
@@ -438,11 +443,13 @@ export function renderCreditView(state) {
                     return `<span class="inst-tick ${cls}"></span>`;
                   }).join('')}
                 </div>
-                <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--ink-2)">
-                  <span>已还 ${plan.paidPeriods}/${plan.periods} 期 · 剩 ${remain} 期</span>
-                  <div style="display:flex;gap:8px">
+                <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--ink-2);flex-wrap:wrap;gap:6px">
+                  <span>当前第 ${plan.paidPeriods}/${plan.periods} 期 · 剩 ${remain} 期</span>
+                  <div style="display:flex;gap:6px">
                     <button class="budget-link" data-action="advance-installment" data-inst-id="${plan.id}">记下期</button>
+                    <button class="budget-link" data-action="edit-installment" data-inst-id="${plan.id}">修改</button>
                     <button class="budget-link" data-action="settle-installment" data-inst-id="${plan.id}">结清</button>
+                    <button class="budget-link" style="color:var(--danger)" data-action="delete-installment" data-inst-id="${plan.id}">删除</button>
                   </div>
                 </div>
               </div>
@@ -452,6 +459,21 @@ export function renderCreditView(state) {
       ` : `
         <p class="card-sub" style="margin-top:14px">目前没有进行中的信用卡分期。记账时选择「分期」，即可自动拆月并预览未来 6 个月账单。</p>
       `}
+
+      ${completed.length > 0 ? `
+        <div style="margin-top:16px;padding-top:12px;border-top:0.5px dashed var(--line-dashed);display:flex;flex-direction:column;gap:8px">
+          <div style="font-size:12px;color:var(--ink-3)">已结清分期（${completed.length}）</div>
+          ${completed.map((plan) => `
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:11px;background:var(--bg-canvas);opacity:0.75">
+              <div>
+                <div style="font-size:13.5px;text-decoration:line-through">${escapeHTML(plan.title)}</div>
+                <div class="mono" style="font-size:11px;color:var(--positive)">已还完 ${plan.periods}/${plan.periods} 期 · ¥${formatMoney(plan.monthlyAmount)}/月</div>
+              </div>
+              <button class="budget-link" data-action="delete-installment" data-inst-id="${plan.id}">移除</button>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
     </section>
 
     <!-- Credit Card Wallet & Grace Period -->
@@ -505,9 +527,16 @@ export function renderKeypadSheet(state, draft) {
   const cat = CATEGORIES[draft.category] || CATEGORIES.dining;
 
   const baseAmt = draft.evaluatedAmount || 0;
-  const instMonthly = isInst && baseAmt > 0
-    ? ((baseAmt / draft.periods) + baseAmt * (draft.feeRate / 100)).toFixed(2)
-    : '0.00';
+  const isMonthlyInput = draft.instInputMode === 'monthly';
+  const instMonthlyNum = isInst && baseAmt > 0
+    ? (isMonthlyInput
+      ? Math.round(baseAmt * 100) / 100
+      : Math.round(((baseAmt / draft.periods) + baseAmt * (draft.feeRate / 100)) * 100) / 100)
+    : 0;
+  const instTotalNum = isInst && baseAmt > 0
+    ? (isMonthlyInput ? Math.round(baseAmt * draft.periods * 100) / 100 : Math.round(baseAmt * 100) / 100)
+    : 0;
+  const instMonthly = instMonthlyNum.toFixed(2);
 
   return `
     <div class="pad-wrap">
@@ -518,7 +547,7 @@ export function renderKeypadSheet(state, draft) {
             <button class="${draft.type === 'expense' ? 'active' : ''}" data-action="draft-type" data-type="expense">支出</button>
             <button class="${draft.type === 'income' ? 'active' : ''}" data-action="draft-type" data-type="income">收入</button>
           </div>
-          <span class="pad-hint">${escapeHTML(draft.exprDisplay || (isInst ? `输入总价 · 第${draft.currentPeriod}/${draft.periods}期 · ¥${instMonthly}/月` : '支持算式如 42-10'))}</span>
+          <span class="pad-hint">${escapeHTML(draft.exprDisplay || (isInst ? (isMonthlyInput ? `填每期月供 · 第${draft.currentPeriod}/${draft.periods}期 · 总¥${formatMoney(instTotalNum)}` : `填商品总价 · 第${draft.currentPeriod}/${draft.periods}期 · 月供¥${instMonthly}`) : '支持算式如 42-10'))}</span>
         </div>
 
         <div class="pad-amount-row">
@@ -595,6 +624,13 @@ export function renderKeypadSheet(state, draft) {
       ${isInst ? `
         <div class="extra-box">
           <div class="extra-row">
+            <span class="extra-label">上方金额代表</span>
+            <div class="reel-group">
+              <button class="reel-btn ${!isMonthlyInput ? 'active' : ''}" data-action="draft-inst-mode" data-mode="total">商品总价</button>
+              <button class="reel-btn ${isMonthlyInput ? 'active' : ''}" data-action="draft-inst-mode" data-mode="monthly">每期月供</button>
+            </div>
+          </div>
+          <div class="extra-row">
             <span class="extra-label">总期数</span>
             <div class="reel-group">
               ${[3, 6, 12, 24].map((p) => `
@@ -613,11 +649,13 @@ export function renderKeypadSheet(state, draft) {
             </div>
           </div>
           <div class="extra-row">
-            <span class="extra-label">月费率 · 本期入账 <strong class="mono" style="color:var(--accent)">¥${instMonthly}</strong></span>
-            <div class="reel-group">
-              <button class="reel-btn ${draft.feeRate === 0 ? 'active' : ''}" data-action="draft-feerate" data-rate="0">免息</button>
-              <button class="reel-btn ${draft.feeRate === 0.6 ? 'active' : ''}" data-action="draft-feerate" data-rate="0.6">0.6%</button>
-            </div>
+            <span class="extra-label">本期入账 <strong class="mono" style="color:var(--accent)">¥${instMonthly}/月</strong>${!isMonthlyInput ? ` · 费率 ${draft.feeRate}%` : ` · 总计 ¥${formatMoney(instTotalNum)}`}</span>
+            ${!isMonthlyInput ? `
+              <div class="reel-group">
+                <button class="reel-btn ${draft.feeRate === 0 ? 'active' : ''}" data-action="draft-feerate" data-rate="0">免息</button>
+                <button class="reel-btn ${draft.feeRate === 0.6 ? 'active' : ''}" data-action="draft-feerate" data-rate="0.6">0.6%</button>
+              </div>
+            ` : ''}
           </div>
         </div>
       ` : ''}

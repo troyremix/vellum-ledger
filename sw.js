@@ -2,7 +2,7 @@
    VELLUM · 素笺 — Offline-First Service Worker (GitHub Pages Relative Scope)
    ========================================================================== */
 
-const CACHE_NAME = 'vellum-ledger-v3';
+const CACHE_NAME = 'vellum-ledger-v4';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
