@@ -3,7 +3,7 @@
    Zero fake seed data. Pure, ready-to-use personal ledger.
    ========================================================================== */
 
-export const APP_VERSION = 'v2.4';
+export const APP_VERSION = 'v2.5';
 
 export const CHANNELS = {
   wechat: {

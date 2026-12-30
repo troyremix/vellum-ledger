@@ -3,7 +3,7 @@
    Focus: Effortless recording, zero clutter, instant feedback, iOS Shortcuts
    ========================================================================== */
 
-import { APP_VERSION, CHANNELS, EDITIONS } from './constants.js';
+import { APP_VERSION, CHANNELS, CATEGORIES, EDITIONS } from './constants.js';
 import { sound } from './sound.js';
 import { parseSmartInput, safeEvalArithmetic, parseBillCSV, inferCategory } from './parser.js';
 import { store, computeMonthSummary } from './store.js';
@@ -277,28 +277,9 @@ function submitDraft() {
     return;
   }
 
-  const isInst = draft.channel === 'installment';
+  const isInst = draft.type === 'expense' && draft.channel === 'installment';
   const couponVal = parseFloat(draft.couponSaved) || 0;
   const merchant = draft.merchant.trim() || CHANNELS[draft.channel]?.name || '日常消费';
-
-  if (draft.editId) {
-    store.updateTransaction(draft.editId, {
-      type: draft.type,
-      amount: val,
-      couponSaved: couponVal,
-      channel: draft.channel,
-      subPay: (draft.channel === 'meituan' || draft.channel === 'taobao_flash') ? draft.subPay : '',
-      cardId: (draft.channel === 'credit' || draft.channel === 'installment') ? draft.cardId : '',
-      category: draft.type === 'income' ? 'income' : draft.category,
-      merchant
-    });
-    sound.playStamp();
-    draft = createEmptyDraft();
-    ui.activeModal = null;
-    showToast('已更新');
-    renderAll();
-    return;
-  }
 
   let installmentPlan = null;
   let finalAmount = val;
@@ -318,6 +299,26 @@ function submitDraft() {
       monthlyAmount: monthly
     };
     finalAmount = monthly;
+  }
+
+  if (draft.editId) {
+    store.updateTransaction(draft.editId, {
+      type: draft.type,
+      amount: finalAmount,
+      couponSaved: couponVal,
+      channel: draft.channel,
+      subPay: (!isInst && (draft.channel === 'meituan' || draft.channel === 'taobao_flash')) ? draft.subPay : '',
+      cardId: (draft.channel === 'credit' || isInst) ? draft.cardId : '',
+      category: draft.type === 'income' ? 'income' : draft.category,
+      merchant,
+      installmentPlan
+    });
+    sound.playStamp();
+    draft = createEmptyDraft();
+    ui.activeModal = null;
+    showToast('已更新');
+    renderAll();
+    return;
   }
 
   const tx = store.addTransaction({
@@ -594,19 +595,31 @@ function setupEvents() {
         break;
       case 'edit-tx': {
         sound.playDetent();
-        const tx = store.getState().transactions.find((t) => t.id === actEl.dataset.txId);
+        const state = store.getState();
+        const tx = state.transactions.find((t) => t.id === actEl.dataset.txId);
         if (!tx) break;
+        const linkedPlan = tx.installmentId
+          ? state.installments.find((p) => p.id === tx.installmentId)
+          : null;
+        const cleanMerchant = linkedPlan
+          ? tx.merchant.replace(/\s*\(第\s*\d+\/\d+\s*期\)\s*$/, '').trim()
+          : tx.merchant;
         draft = createEmptyDraft({
           editId: tx.id,
           type: tx.type,
           expr: String(tx.amount),
           evaluatedAmount: tx.amount,
-          merchant: tx.merchant,
+          merchant: cleanMerchant,
           couponSaved: tx.couponSaved || '',
+          couponAuto: false,
           channel: tx.channel,
           subPay: tx.subPay || 'wechat',
           cardId: tx.cardId || '',
-          category: tx.category
+          category: tx.category,
+          instInputMode: linkedPlan ? 'monthly' : 'total',
+          periods: linkedPlan ? linkedPlan.periods : (tx.installmentMeta?.total || 12),
+          currentPeriod: tx.installmentMeta?.current || linkedPlan?.paidPeriods || 1,
+          feeRate: linkedPlan?.feeRate || 0
         });
         ui.activeModal = 'keypad';
         renderModal();
@@ -657,7 +670,12 @@ function setupEvents() {
       case 'draft-type':
         sound.playDetent();
         draft.type = actEl.dataset.type;
-        draft.category = draft.type === 'income' ? 'income' : 'dining';
+        if (draft.type === 'income') {
+          draft.category = 'income';
+          if (!['wechat', 'alipay', 'credit'].includes(draft.channel)) draft.channel = 'wechat';
+        } else {
+          draft.category = 'dining';
+        }
         renderModal();
         break;
       case 'draft-channel':
@@ -809,6 +827,9 @@ function setupEvents() {
       draft.merchant = e.target.value;
       if (draft.type === 'expense' && draft.merchant.trim().length >= 2) {
         draft.category = inferCategory(draft.merchant, draft.category);
+        const catBtn = document.getElementById('cat-select-btn');
+        const cat = CATEGORIES[draft.category];
+        if (catBtn && cat) catBtn.textContent = `${cat.symbol} ${cat.name} ▾`;
       }
     } else if (e.target.id === 'draft-coupon-input') {
       draft.couponSaved = e.target.value;
@@ -817,6 +838,20 @@ function setupEvents() {
       const n = parseInt(e.target.value, 10);
       if (Number.isFinite(n)) {
         draft.currentPeriod = Math.min(draft.periods, Math.max(1, n));
+        const remEl = document.getElementById('cur-remain-label');
+        if (remEl) {
+          remEl.textContent = `当前第几期${draft.currentPeriod === draft.periods ? '（最后一期）' : `（还剩 ${draft.periods - draft.currentPeriod} 期）`}`;
+        }
+        const hintEl = document.getElementById('pad-hint-label');
+        if (hintEl && !draft.exprDisplay) {
+          const base = draft.evaluatedAmount || 0;
+          const isM = draft.instInputMode === 'monthly';
+          const mVal = base > 0 ? (isM ? base : (base / draft.periods) + base * (draft.feeRate / 100)) : 0;
+          const tVal = base > 0 ? (isM ? base * draft.periods : base) : 0;
+          hintEl.textContent = isM
+            ? `填每期月供 · 第${draft.currentPeriod}/${draft.periods}期 · 总¥${formatMoney(tVal)}`
+            : `填商品总价 · 第${draft.currentPeriod}/${draft.periods}期 · 月供¥${mVal.toFixed(2)}`;
+        }
       }
     }
   });

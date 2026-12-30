@@ -522,10 +522,14 @@ export function renderCreditView(state) {
    SPACIOUS BRAUN KEYPAD SHEET (Progressive Disclosure — Zero Clutter!)
    ========================================================================== */
 export function renderKeypadSheet(state, draft) {
-  const isDelivery = draft.channel === 'meituan' || draft.channel === 'taobao_flash';
-  const isCredit = draft.channel === 'credit';
-  const isInst = draft.channel === 'installment';
+  const isIncome = draft.type === 'income';
+  const isDelivery = !isIncome && (draft.channel === 'meituan' || draft.channel === 'taobao_flash');
+  const isCredit = !isIncome && draft.channel === 'credit';
+  const isInst = !isIncome && draft.channel === 'installment';
   const cat = CATEGORIES[draft.category] || CATEGORIES.dining;
+  const visibleChannels = isIncome
+    ? CHANNEL_LIST.filter((ch) => ['wechat', 'alipay', 'credit'].includes(ch.id))
+    : CHANNEL_LIST;
 
   const baseAmt = draft.evaluatedAmount || 0;
   const isMonthlyInput = draft.instInputMode === 'monthly';
@@ -548,7 +552,7 @@ export function renderKeypadSheet(state, draft) {
             <button class="${draft.type === 'expense' ? 'active' : ''}" data-action="draft-type" data-type="expense">支出</button>
             <button class="${draft.type === 'income' ? 'active' : ''}" data-action="draft-type" data-type="income">收入</button>
           </div>
-          <span class="pad-hint">${escapeHTML(draft.exprDisplay || (isInst ? (isMonthlyInput ? `填每期月供 · 第${draft.currentPeriod}/${draft.periods}期 · 总¥${formatMoney(instTotalNum)}` : `填商品总价 · 第${draft.currentPeriod}/${draft.periods}期 · 月供¥${instMonthly}`) : '支持算式如 42-10'))}</span>
+          <span class="pad-hint" id="pad-hint-label">${escapeHTML(draft.exprDisplay || (isInst ? (isMonthlyInput ? `填每期月供 · 第${draft.currentPeriod}/${draft.periods}期 · 总¥${formatMoney(instTotalNum)}` : `填商品总价 · 第${draft.currentPeriod}/${draft.periods}期 · 月供¥${instMonthly}`) : '支持算式如 42-10'))}</span>
         </div>
 
         <div class="pad-amount-row">
@@ -564,7 +568,7 @@ export function renderKeypadSheet(state, draft) {
             value="${escapeHTML(draft.merchant)}"
             placeholder="写个备注或店名（可不填）"
           />
-          <button class="cat-select-btn" data-action="toggle-cat-picker">
+          <button class="cat-select-btn" id="cat-select-btn" data-action="toggle-cat-picker">
             ${cat.symbol} ${cat.name} ▾
           </button>
         </div>
@@ -581,9 +585,9 @@ export function renderKeypadSheet(state, draft) {
         </div>
       ` : ''}
 
-      <!-- 6 Clear Payment Channels -->
+      <!-- Payment Channels (Income hides delivery & installment rails) -->
       <div class="channel-grid">
-        ${CHANNEL_LIST.map((ch) => `
+        ${visibleChannels.map((ch) => `
           <button class="channel-pill ${draft.channel === ch.id ? 'active' : ''}" data-action="draft-channel" data-channel="${ch.id}">
             <span class="dot" style="background:${ch.color}"></span>
             <span>${ch.short}</span>
@@ -640,7 +644,7 @@ export function renderKeypadSheet(state, draft) {
             </div>
           </div>
           <div class="extra-row">
-            <span class="extra-label">当前第几期${draft.currentPeriod === draft.periods ? '（最后一期）' : `（还剩 ${draft.periods - draft.currentPeriod} 期）`}</span>
+            <span class="extra-label" id="cur-remain-label">当前第几期${draft.currentPeriod === draft.periods ? '（最后一期）' : `（还剩 ${draft.periods - draft.currentPeriod} 期）`}</span>
             <div class="reel-group" style="align-items:center">
               <button class="reel-btn" data-action="draft-cur-dec" aria-label="上一期" ${draft.currentPeriod <= 1 ? 'style="opacity:0.4"' : ''}>−</button>
               <span class="mono" style="font-size:12.5px;font-weight:600;display:inline-flex;align-items:center;gap:2px">

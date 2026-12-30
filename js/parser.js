@@ -222,8 +222,10 @@ export function parseSmartInput(rawText, cards = []) {
     return null;
   }
 
-  // If user wrote "44.5 减12" (not already subtracted via arithmetic), compute net paid!
-  if (!exprMatch && couponSaved > 0 && couponSaved < amount) {
+  // If user wrote "44.5 减12" (original price minus discount), compute net paid.
+  // Do NOT subtract again if text already states "实付 / 已优惠 / 已省 / 已减"!
+  const alreadyNet = /(实付|已优惠|已省|已减|共省)/.test(raw);
+  if (!exprMatch && !alreadyNet && couponSaved > 0 && couponSaved < amount) {
     amount = Math.round((amount - couponSaved) * 100) / 100;
   }
 
@@ -264,18 +266,22 @@ export function parseSmartInput(rawText, cards = []) {
   // 8. Category inference
   let category = isIncome ? 'income' : inferCategory(`${raw} ${merchant}`, channel === 'meituan' || channel === 'taobao_flash' ? 'delivery' : 'dining');
 
-  // 9. Installment monthly computation
+  // 9. Installment monthly computation (supports both total price & explicit "每期/每月/月供")
   let installmentPlan = null;
   let finalAmount = amount;
-  if (isInstallment) {
-    const monthlyPrincipal = amount / periods;
-    const monthlyFee = amount * (feeRate / 100);
-    const monthlyAmount = Math.round((monthlyPrincipal + monthlyFee) * 100) / 100;
+  if (isInstallment && type === 'expense') {
+    const isPerMonth = /(每期|每月|月供)/.test(raw);
+    const monthlyAmount = isPerMonth
+      ? Math.round(amount * 100) / 100
+      : Math.round(((amount / periods) + amount * (feeRate / 100)) * 100) / 100;
+    const totalAmount = isPerMonth
+      ? Math.round(monthlyAmount * periods * 100) / 100
+      : Math.round(amount * 100) / 100;
     installmentPlan = {
-      totalAmount: amount,
+      totalAmount,
       periods,
       currentPeriod,
-      feeRate,
+      feeRate: isPerMonth ? 0 : feeRate,
       monthlyAmount
     };
     finalAmount = monthlyAmount;

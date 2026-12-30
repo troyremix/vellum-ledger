@@ -238,7 +238,10 @@ export async function exportMonthlyPoster(summary, year, month) {
 
   ctx.fillStyle = '#15803D';
   ctx.font = '500 12.5px -apple-system, "PingFang SC", sans-serif';
-  ctx.fillText(`神券与闪购累计省下 ¥${summary.couponSaved.toFixed(2)}  ·  剩余安全预算 ¥${summary.safeRemaining.toFixed(0)}`, 50, 252);
+  const budgetNote = summary.budget > 0
+    ? `剩余安全预算 ¥${summary.safeRemaining.toFixed(0)}`
+    : (summary.income > 0 ? `本月收入 +¥${summary.income.toFixed(2)}` : `共记录 ${summary.txs.length} 笔流动`);
+  ctx.fillText(`神券与闪购累计省下 ¥${summary.couponSaved.toFixed(2)}  ·  ${budgetNote}`, 50, 252);
 
   // Channel Spectrum
   ctx.fillStyle = '#8C867A';

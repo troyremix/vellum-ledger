@@ -88,7 +88,8 @@ class LedgerStore {
     let installmentMeta = txInput.installmentMeta || null;
     let merchant = txInput.merchant || '日常消费';
 
-    if (txInput.channel === 'installment' && txInput.installmentPlan && !installmentId) {
+    const txType = txInput.type === 'income' ? 'income' : 'expense';
+    if (txType === 'expense' && txInput.channel === 'installment' && txInput.installmentPlan && !installmentId) {
       const plan = txInput.installmentPlan;
       const curPeriod = Math.min(plan.periods, Math.max(1, parseInt(plan.currentPeriod, 10) || 1));
       installmentId = 'inst-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
@@ -137,17 +138,96 @@ class LedgerStore {
     const idx = this.state.transactions.findIndex((t) => t.id === id);
     if (idx === -1) return null;
     const prev = this.state.transactions[idx];
-    this.state.transactions[idx] = { ...prev, ...patch };
-    const updated = this.state.transactions[idx];
-    if (updated.installmentId && patch.amount !== undefined) {
-      const plan = this.state.installments.find((p) => p.id === updated.installmentId);
+    const nextChannel = patch.channel || prev.channel;
+    const nextType = patch.type || prev.type;
+
+    // Case A: Was an installment, switched away from installment or switched to income -> detach & clean up orphaned plan
+    if (prev.installmentId && (nextChannel !== 'installment' || nextType === 'income')) {
+      const oldInstId = prev.installmentId;
+      const otherLinked = this.state.transactions.filter((t) => t.id !== id && t.installmentId === oldInstId);
+      if (otherLinked.length === 0) {
+        this.state.installments = this.state.installments.filter((p) => p.id !== oldInstId);
+      }
+      this.state.transactions[idx] = {
+        ...prev,
+        ...patch,
+        installmentId: '',
+        installmentMeta: null
+      };
+      this.persist();
+      return this.state.transactions[idx];
+    }
+
+    // Case B: Still an installment with existing plan -> sync plan fields & title cleanly
+    if (prev.installmentId && nextChannel === 'installment' && nextType === 'expense') {
+      const plan = this.state.installments.find((p) => p.id === prev.installmentId);
+      const cleanBaseTitle = (patch.merchant || prev.merchant).replace(/\s*\(第\s*\d+\/\d+\s*期\)\s*$/, '').trim();
+      const instPatch = patch.installmentPlan;
       if (plan) {
-        plan.monthlyAmount = Math.round(Number(patch.amount) * 100) / 100;
-        plan.totalAmount = Math.round(plan.monthlyAmount * plan.periods * 100) / 100;
+        const periods = instPatch?.periods || plan.periods;
+        const curPeriod = Math.min(periods, Math.max(1, instPatch?.currentPeriod || prev.installmentMeta?.current || plan.paidPeriods));
+        const monthly = Math.round((instPatch?.monthlyAmount ?? Number(patch.amount ?? prev.amount)) * 100) / 100;
+        const totalAmt = Math.round((instPatch?.totalAmount ?? monthly * periods) * 100) / 100;
+        plan.title = cleanBaseTitle || plan.title;
+        plan.periods = periods;
+        plan.paidPeriods = curPeriod;
+        plan.monthlyAmount = monthly;
+        plan.totalAmount = totalAmt;
+        plan.settled = curPeriod >= periods;
+
+        this.state.transactions[idx] = {
+          ...prev,
+          ...patch,
+          amount: monthly,
+          merchant: `${plan.title} (第 ${String(curPeriod).padStart(2, '0')}/${String(periods).padStart(2, '0')} 期)`,
+          installmentMeta: { current: curPeriod, total: periods, totalAmount: totalAmt }
+        };
+        delete this.state.transactions[idx].installmentPlan;
+        this.persist();
+        return this.state.transactions[idx];
       }
     }
+
+    // Case C: Normal expense converted INTO a new installment -> create linked installment plan
+    if (!prev.installmentId && nextChannel === 'installment' && nextType === 'expense' && patch.installmentPlan) {
+      const plan = patch.installmentPlan;
+      const curPeriod = Math.min(plan.periods, Math.max(1, parseInt(plan.currentPeriod, 10) || 1));
+      const newInstId = 'inst-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+      const baseTitle = (patch.merchant || prev.merchant || '分期消费').replace(/\s*\(第\s*\d+\/\d+\s*期\)\s*$/, '').trim();
+      const dt = new Date(prev.date);
+      const startYm = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+      this.state.installments.unshift({
+        id: newInstId,
+        title: baseTitle,
+        cardId: patch.cardId || prev.cardId || (this.state.cards[0]?.id || ''),
+        totalAmount: Math.round(plan.totalAmount * 100) / 100,
+        periods: plan.periods,
+        paidPeriods: curPeriod,
+        settled: curPeriod >= plan.periods,
+        feeRate: plan.feeRate || 0,
+        monthlyAmount: Math.round(plan.monthlyAmount * 100) / 100,
+        category: patch.category || prev.category || 'shopping',
+        startYm
+      });
+      this.state.transactions[idx] = {
+        ...prev,
+        ...patch,
+        amount: Math.round(plan.monthlyAmount * 100) / 100,
+        merchant: `${baseTitle} (第 ${String(curPeriod).padStart(2, '0')}/${String(plan.periods).padStart(2, '0')} 期)`,
+        installmentId: newInstId,
+        installmentMeta: { current: curPeriod, total: plan.periods, totalAmount: Math.round(plan.totalAmount * 100) / 100 }
+      };
+      delete this.state.transactions[idx].installmentPlan;
+      this.persist();
+      return this.state.transactions[idx];
+    }
+
+    // Standard update
+    const cleanPatch = { ...patch };
+    delete cleanPatch.installmentPlan;
+    this.state.transactions[idx] = { ...prev, ...cleanPatch };
     this.persist();
-    return updated;
+    return this.state.transactions[idx];
   }
 
   deleteTransaction(id) {
@@ -256,6 +336,12 @@ class LedgerStore {
 
   deleteInstallment(id) {
     this.state.installments = this.state.installments.filter((p) => p.id !== id);
+    // Clear dangling installmentId references on historical transactions
+    this.state.transactions.forEach((t) => {
+      if (t.installmentId === id) {
+        t.installmentId = '';
+      }
+    });
     this.persist();
   }
 
@@ -323,8 +409,12 @@ export function computeMonthSummary(state, year, month) {
     byDay[day] = (byDay[day] || 0) + t.amount;
   }
 
+  const now = new Date();
+  const isCurrentMonth = now.getFullYear() === year && now.getMonth() === month;
   const bookedPlanIds = new Set(txs.filter((t) => t.installmentId).map((t) => t.installmentId));
-  const activePlans = state.installments.filter((p) => !p.settled && p.paidPeriods < p.periods);
+  const activePlans = isCurrentMonth
+    ? state.installments.filter((p) => !p.settled && p.paidPeriods < p.periods)
+    : [];
   const committedInstallments = activePlans.reduce((sum, p) => sum + p.monthlyAmount, 0);
   const remainingUnbookedInst = activePlans
     .filter((p) => !bookedPlanIds.has(p.id))
@@ -365,8 +455,9 @@ export function computeCardGraceInfo(card, today = new Date()) {
   const m = today.getMonth();
   const d = today.getDate();
 
+  // Spending ON billingDay still enters current statement; spending AFTER billingDay enters next statement
   let stmtDate = new Date(y, m, card.billingDay);
-  if (d >= card.billingDay) stmtDate = new Date(y, m + 1, card.billingDay);
+  if (d > card.billingDay) stmtDate = new Date(y, m + 1, card.billingDay);
 
   let dueDate = new Date(stmtDate.getFullYear(), stmtDate.getMonth(), card.dueDay);
   if (card.dueDay <= card.billingDay) dueDate = new Date(stmtDate.getFullYear(), stmtDate.getMonth() + 1, card.dueDay);
