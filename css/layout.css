@@ -1,450 +1,272 @@
 /* ==========================================================================
-   VELLUM · 素笺 — Adaptive iPhone & iPadOS Architecture
-   Mobile (<860px): Single-column editorial stream + Floating Liquid Dock
-   iPad & Desktop (>=860px): Slim Left Rail + Main Canvas + Persistent Tactile Workbench
+   VELLUM · 素笺 v2 — Calm Single-Focus Layout (iPhone & iPad Native Serenity)
+   Less, but better. Generous breathing room, one unmistakable focus.
    ========================================================================== */
 
 .app-shell {
-  display: flex;
   min-height: 100dvh;
   width: 100%;
-  position: relative;
-}
-
-/* --------------------------------------------------------------------------
-   iPad / Desktop Left Navigation Rail (hidden on iPhone)
-   -------------------------------------------------------------------------- */
-.ipad-rail {
-  display: none;
-}
-
-/* --------------------------------------------------------------------------
-   Main Content Column
-   -------------------------------------------------------------------------- */
-.main-stage {
-  flex: 1;
-  min-width: 0;
   display: flex;
   flex-direction: column;
   padding-top: var(--safe-top);
-  padding-bottom: calc(var(--dock-h) + var(--safe-bottom) + 34px);
+  padding-bottom: calc(96px + var(--safe-bottom));
 }
 
-.stage-header {
+/* --------------------------------------------------------------------------
+   Ultra-Quiet Top Header (Brand + Month + Single Settings Gear)
+   -------------------------------------------------------------------------- */
+.top-bar {
   position: sticky;
   top: 0;
   z-index: 30;
-  padding: calc(12px + var(--safe-top)) 18px 12px;
+  padding: calc(12px + var(--safe-top)) 20px 12px;
   margin-top: calc(-1 * var(--safe-top));
   background: var(--bg-glass);
   backdrop-filter: blur(22px) saturate(180%);
   -webkit-backdrop-filter: blur(22px) saturate(180%);
   border-bottom: 0.5px solid var(--line-hairline);
+}
+
+.top-bar-inner {
+  width: 100%;
+  max-width: 620px;
+  margin: 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
 
-.brand-lockup {
-  display: flex;
+.brand-mark {
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
-  min-width: 0;
+  gap: 9px;
 }
 
 .brand-seal {
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
   background: var(--ink-1);
   color: var(--ink-inverse);
   display: grid;
   place-items: center;
   position: relative;
   flex-shrink: 0;
-  box-shadow: var(--shadow-sm);
 }
 
 .brand-seal::after {
   content: "";
   position: absolute;
-  top: 5px;
-  right: 5px;
-  width: 5px;
-  height: 5px;
+  top: 4.5px;
+  right: 4.5px;
+  width: 4.5px;
+  height: 4.5px;
   border-radius: 50%;
   background: var(--accent);
 }
 
-.brand-titles {
-  display: flex;
-  flex-direction: column;
-  line-height: 1.1;
-}
-
-.brand-cn {
+.brand-name {
   font-family: var(--font-serif);
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 600;
   letter-spacing: 0.06em;
   color: var(--ink-1);
 }
 
-.brand-en {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  letter-spacing: 0.2em;
-  color: var(--ink-3);
-  margin-top: 2px;
-}
-
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.icon-btn {
-  width: 34px;
-  height: 34px;
-  border-radius: var(--r-pill);
+.month-nav {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  color: var(--ink-2);
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: var(--r-pill);
   background: var(--bg-surface);
   border: 0.5px solid var(--line-hairline);
-  transition: transform 0.16s var(--ease-snappy), background-color 0.2s, color 0.2s;
 }
 
-.icon-btn:hover {
+.month-nav button {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--ink-2);
+  font-size: 15px;
+  transition: background-color 0.16s, color 0.16s;
+}
+
+.month-nav button:hover {
+  background: var(--bg-surface-2);
+  color: var(--ink-1);
+}
+
+.month-nav-label {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 0 6px;
+  color: var(--ink-1);
+}
+
+.gear-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-pill);
+  background: var(--bg-surface);
+  border: 0.5px solid var(--line-hairline);
+  color: var(--ink-2);
+  display: grid;
+  place-items: center;
+  transition: transform 0.16s var(--ease-snappy), color 0.2s, background-color 0.2s;
+}
+
+.gear-btn:hover {
   color: var(--ink-1);
   background: var(--bg-elevated);
 }
 
-.icon-btn:active {
+.gear-btn:active {
   transform: scale(0.92);
 }
 
-.icon-btn.active {
-  color: var(--accent);
-  border-color: var(--accent-soft);
-  background: var(--accent-soft);
-}
-
-.story-pill-btn {
-  height: 34px;
-  padding: 0 12px;
-  border-radius: var(--r-pill);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ink-1);
-  background: var(--bg-surface);
-  border: 0.5px solid var(--line-hairline);
-  transition: transform 0.16s var(--ease-snappy), border-color 0.2s;
-}
-
-.story-pill-btn .dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
-}
-
-.story-pill-btn:active {
-  transform: scale(0.95);
-}
-
-/* Main scrolling container */
+/* --------------------------------------------------------------------------
+   Serene Centered Content Canvas (iPhone & iPad Harmonized)
+   -------------------------------------------------------------------------- */
 .stage-body {
   width: 100%;
-  max-width: 720px;
+  max-width: 620px;
   margin: 0 auto;
-  padding: 14px 16px 24px;
+  padding: 20px 18px 28px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 18px;
+}
+
+@media (min-width: 768px) {
+  .stage-body {
+    padding: 28px 24px 40px;
+    gap: 22px;
+  }
 }
 
 /* --------------------------------------------------------------------------
-   iPhone Floating Liquid Glass Bottom Dock
+   Floating Liquid Glass Bottom Dock (3 Clear Tabs + 1 Unmistakable + Button)
    -------------------------------------------------------------------------- */
-.mobile-dock-wrap {
+.dock-wrap {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
   z-index: 40;
-  padding: 0 16px calc(12px + var(--safe-bottom));
+  padding: 0 18px calc(14px + var(--safe-bottom));
   pointer-events: none;
   display: flex;
   justify-content: center;
 }
 
-.mobile-dock {
+.dock-bar {
   pointer-events: auto;
-  width: 100%;
-  max-width: 420px;
-  height: var(--dock-h);
-  padding: 6px 8px;
-  border-radius: 26px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dock-pill {
+  height: 60px;
+  padding: 5px;
+  border-radius: var(--r-pill);
   background: var(--bg-glass-strong);
   backdrop-filter: blur(26px) saturate(190%);
   -webkit-backdrop-filter: blur(26px) saturate(190%);
   border: 0.5px solid var(--line-strong);
   box-shadow: var(--shadow-lg), var(--glass-specular);
-  display: grid;
-  grid-template-columns: 1fr 1fr 62px 1fr 1fr;
+  display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
 }
 
 .dock-tab {
-  height: 54px;
-  border-radius: 18px;
-  display: flex;
-  flex-direction: column;
+  height: 46px;
+  padding: 0 16px;
+  border-radius: var(--r-pill);
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 6px;
   color: var(--ink-3);
-  transition: color 0.2s, background-color 0.2s, transform 0.16s var(--ease-snappy);
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 0.2s, color 0.2s, transform 0.14s;
 }
 
 .dock-tab svg {
-  width: 20px;
-  height: 20px;
-  stroke-width: 1.75;
-}
-
-.dock-tab span {
-  font-size: 10px;
-  font-weight: 500;
-  letter-spacing: 0.03em;
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.8;
 }
 
 .dock-tab.active {
-  color: var(--ink-1);
-  background: var(--bg-surface-2);
+  background: var(--ink-1);
+  color: var(--ink-inverse);
 }
 
 .dock-tab:active {
-  transform: scale(0.93);
+  transform: scale(0.95);
 }
 
-/* Signature Braun International Orange Center Stamp Actuator */
+/* Primary Unmistakable Braun Orange "+ 记一笔" Actuator */
 .dock-fab {
-  width: 52px;
-  height: 52px;
-  margin: 0 auto;
-  border-radius: 18px;
+  height: 56px;
+  padding: 0 18px;
+  border-radius: var(--r-pill);
   background: var(--accent);
   color: var(--accent-ink);
-  display: grid;
-  place-items: center;
-  box-shadow: 0 6px 18px rgba(229, 77, 26, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.32);
-  transition: transform 0.18s var(--ease-spring), background-color 0.2s, box-shadow 0.2s;
-  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-shadow: 0 10px 24px rgba(229, 77, 26, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  transition: transform 0.18s var(--ease-spring), background-color 0.2s;
 }
 
-.dock-fab::after {
-  content: "";
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.65);
+.dock-fab:hover {
+  background: var(--accent-hover);
 }
 
 .dock-fab:active {
-  transform: scale(0.91) translateY(1px);
-  box-shadow: 0 2px 8px rgba(229, 77, 26, 0.3);
+  transform: scale(0.94);
 }
 
-/* --------------------------------------------------------------------------
-   iPad Persistent Side Workbench (hidden on iPhone)
-   -------------------------------------------------------------------------- */
-.ipad-workbench {
-  display: none;
-}
-
-/* --------------------------------------------------------------------------
-   iPad Portrait & Landscape Responsive Transformation (>= 860px)
-   -------------------------------------------------------------------------- */
-@media (min-width: 860px) {
-  .mobile-dock-wrap {
-    display: none;
-  }
-
-  .ipad-rail {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: space-between;
-    width: var(--rail-w);
-    flex-shrink: 0;
-    position: sticky;
-    top: 0;
-    height: 100dvh;
-    padding: calc(18px + var(--safe-top)) 10px calc(18px + var(--safe-bottom));
-    background: var(--bg-surface);
-    border-right: 0.5px solid var(--line-hairline);
-    z-index: 35;
-  }
-
-  .rail-top, .rail-bottom {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 10px;
-    width: 100%;
-  }
-
-  .rail-nav {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
+@media (max-width: 440px) {
+  .dock-bar {
     gap: 8px;
-    margin-top: 14px;
-    width: 100%;
   }
-
-  .rail-btn {
-    width: 54px;
+  .dock-pill {
     height: 54px;
-    border-radius: 16px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
+    padding: 4px;
+    gap: 2px;
+  }
+  .dock-tab {
+    height: 44px;
+    padding: 0 11px;
+    font-size: 12.5px;
     gap: 4px;
-    color: var(--ink-3);
-    transition: background-color 0.2s, color 0.2s, transform 0.16s;
   }
-
-  .rail-btn svg {
-    width: 20px;
-    height: 20px;
-    stroke-width: 1.7;
+  .dock-tab svg {
+    width: 16px;
+    height: 16px;
   }
-
-  .rail-btn span {
-    font-size: 10px;
-    font-weight: 500;
-  }
-
-  .rail-btn:hover {
-    color: var(--ink-1);
-    background: var(--bg-surface-2);
-  }
-
-  .rail-btn.active {
-    color: var(--ink-1);
-    background: var(--bg-canvas);
-    box-shadow: var(--shadow-sm);
-    border: 0.5px solid var(--line-hairline);
-  }
-
-  .rail-fab {
-    width: 48px;
-    height: 48px;
-    border-radius: 15px;
-    background: var(--accent);
-    color: var(--accent-ink);
-    display: grid;
-    place-items: center;
-    margin-top: 8px;
-    box-shadow: 0 6px 16px rgba(229, 77, 26, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.3);
-    transition: transform 0.18s var(--ease-spring);
-  }
-
-  .rail-fab:hover {
-    transform: translateY(-1px);
-  }
-
-  .rail-fab:active {
-    transform: scale(0.94);
-  }
-
-  .main-stage {
-    padding-bottom: 32px;
-  }
-
-  .stage-header {
-    padding: 16px 28px 14px;
-    margin-top: 0;
-  }
-
-  .stage-body {
-    max-width: 780px;
-    padding: 20px 28px 40px;
-    gap: 20px;
-  }
-}
-
-/* iPad Landscape & Large Screens (>= 1140px): True 3-Column Split Studio */
-@media (min-width: 1140px) {
-  .ipad-workbench {
-    display: flex;
-    flex-direction: column;
-    width: var(--workbench-w);
-    flex-shrink: 0;
-    position: sticky;
-    top: 0;
-    height: 100dvh;
-    background: var(--bg-surface);
-    border-left: 0.5px solid var(--line-hairline);
-    overflow-y: auto;
-    z-index: 25;
-  }
-
-  .workbench-head {
-    position: sticky;
-    top: 0;
-    z-index: 5;
-    padding: 16px 20px 12px;
-    background: var(--bg-glass-strong);
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
-    border-bottom: 0.5px solid var(--line-hairline);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  .workbench-tabs {
-    display: inline-flex;
-    padding: 3px;
-    border-radius: var(--r-pill);
-    background: var(--bg-surface-2);
-    border: 0.5px solid var(--line-hairline);
-  }
-
-  .workbench-tab {
-    padding: 5px 12px;
-    border-radius: var(--r-pill);
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--ink-2);
-    transition: background-color 0.2s, color 0.2s;
-  }
-
-  .workbench-tab.active {
-    background: var(--bg-elevated);
-    color: var(--ink-1);
-    box-shadow: var(--shadow-sm);
-  }
-
-  .workbench-body {
-    padding: 16px 20px 28px;
-    flex: 1;
-    display: flex;
-    flex-direction: column;
+  .dock-fab {
+    height: 54px;
+    padding: 0 14px;
+    font-size: 13px;
+    gap: 4px;
   }
 }

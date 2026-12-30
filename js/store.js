@@ -1,16 +1,15 @@
 /* ==========================================================================
-   VELLUM · 素笺 — Local-First Store, Credit Radar & Installment Projection
-   Zero backend. 100% private in browser localStorage.
+   VELLUM · 素笺 v2 — Clean Local-First Store (Zero Fake Data)
    ========================================================================== */
 
-import { createSeedState } from './constants.js';
+import { createCleanState } from './constants.js';
 
-const STORAGE_KEY = 'vellum_ledger_state_v1';
+const STORAGE_KEY = 'vellum_ledger_state_v2';
+const LEGACY_KEY = 'vellum_ledger_state_v1';
 
 class LedgerStore {
   constructor() {
     this.state = this.load();
-    this.listeners = new Set();
   }
 
   load() {
@@ -19,36 +18,41 @@ class LedgerStore {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.transactions)) {
-          return {
-            ...createSeedState(),
-            ...parsed
+          return { ...createCleanState(), ...parsed };
+        }
+      }
+      // Migrate real user data from v1 ONLY if it was not demo data
+      const legacyRaw = localStorage.getItem(LEGACY_KEY);
+      if (legacyRaw) {
+        const legacy = JSON.parse(legacyRaw);
+        if (legacy && legacy.isDemo === false && Array.isArray(legacy.transactions)) {
+          const migrated = {
+            ...createCleanState(),
+            theme: legacy.theme || 'washi',
+            soundEnabled: legacy.soundEnabled !== false,
+            monthlyBudget: legacy.monthlyBudget || 0,
+            cards: legacy.cards || [],
+            installments: legacy.installments || [],
+            transactions: legacy.transactions
           };
+          this.persist(migrated);
+          return migrated;
         }
       }
     } catch {
-      // Fallback to seed state
+      // Clean start
     }
-    const seed = createSeedState();
-    this.persist(seed);
-    return seed;
+    const fresh = createCleanState();
+    this.persist(fresh);
+    return fresh;
   }
 
   persist(nextState = this.state) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
     } catch {
-      // Storage quota fallback
+      // Ignore quota errors
     }
-  }
-
-  subscribe(fn) {
-    this.listeners.add(fn);
-    return () => this.listeners.delete(fn);
-  }
-
-  notify(event = {}) {
-    this.persist();
-    this.listeners.forEach((fn) => fn(this.state, event));
   }
 
   getState() {
@@ -57,38 +61,24 @@ class LedgerStore {
 
   setTheme(theme) {
     this.state.theme = theme;
-    this.notify({ kind: 'theme' });
+    this.persist();
   }
 
   setSoundEnabled(enabled) {
     this.state.soundEnabled = Boolean(enabled);
-    this.notify({ kind: 'sound' });
+    this.persist();
   }
 
   setBudget(amount) {
-    const val = Math.max(100, Number(amount) || 5000);
+    const val = Math.max(0, Number(amount) || 0);
     this.state.monthlyBudget = Math.round(val);
-    this.notify({ kind: 'budget' });
+    this.persist();
   }
 
-  dismissDemoBanner() {
-    this.state.demoDismissed = true;
-    this.notify({ kind: 'ui' });
-  }
-
-  clearDemoAndStartFresh() {
-    this.state.isDemo = false;
-    this.state.demoDismissed = true;
-    this.state.transactions = [];
-    this.state.installments = [];
-    this.notify({ kind: 'reset' });
-  }
-
-  restoreDemoData() {
-    const theme = this.state.theme;
-    const soundEnabled = this.state.soundEnabled;
-    this.state = { ...createSeedState(), theme, soundEnabled };
-    this.notify({ kind: 'reset' });
+  clearAllData() {
+    const { theme, soundEnabled } = this.state;
+    this.state = { ...createCleanState(), theme, soundEnabled };
+    this.persist();
   }
 
   addTransaction(txInput) {
@@ -98,7 +88,6 @@ class LedgerStore {
     let installmentMeta = txInput.installmentMeta || null;
     let merchant = txInput.merchant || '日常消费';
 
-    // If creating a new credit card installment plan
     if (txInput.channel === 'installment' && txInput.installmentPlan && !installmentId) {
       const plan = txInput.installmentPlan;
       installmentId = 'inst-' + Date.now().toString(36);
@@ -116,11 +105,7 @@ class LedgerStore {
         category: txInput.category || 'shopping',
         startYm
       });
-      installmentMeta = {
-        current: 1,
-        total: plan.periods,
-        totalAmount: plan.totalAmount
-      };
+      installmentMeta = { current: 1, total: plan.periods, totalAmount: plan.totalAmount };
       merchant = `${merchant} (第 01/${String(plan.periods).padStart(2, '0')} 期)`;
     }
 
@@ -142,24 +127,21 @@ class LedgerStore {
     };
 
     this.state.transactions.unshift(tx);
-    this.notify({ kind: 'add_tx', tx });
+    this.persist();
     return tx;
   }
 
   updateTransaction(id, patch) {
     const idx = this.state.transactions.findIndex((t) => t.id === id);
     if (idx === -1) return null;
-    this.state.transactions[idx] = {
-      ...this.state.transactions[idx],
-      ...patch
-    };
-    this.notify({ kind: 'update_tx', id });
+    this.state.transactions[idx] = { ...this.state.transactions[idx], ...patch };
+    this.persist();
     return this.state.transactions[idx];
   }
 
   deleteTransaction(id) {
     this.state.transactions = this.state.transactions.filter((t) => t.id !== id);
-    this.notify({ kind: 'delete_tx', id });
+    this.persist();
   }
 
   bulkImportTransactions(items) {
@@ -188,7 +170,7 @@ class LedgerStore {
       added++;
     }
     this.state.transactions.sort((a, b) => new Date(b.date) - new Date(a.date));
-    this.notify({ kind: 'import', added });
+    this.persist();
     return added;
   }
 
@@ -196,7 +178,7 @@ class LedgerStore {
     const plan = this.state.installments.find((p) => p.id === id);
     if (!plan || plan.paidPeriods >= plan.periods) return null;
     plan.paidPeriods += 1;
-    const tx = this.addTransaction({
+    return this.addTransaction({
       type: 'expense',
       amount: plan.monthlyAmount,
       channel: 'installment',
@@ -205,42 +187,40 @@ class LedgerStore {
       installmentMeta: { current: plan.paidPeriods, total: plan.periods, totalAmount: plan.totalAmount },
       category: plan.category || 'shopping',
       merchant: `${plan.title} (第 ${String(plan.paidPeriods).padStart(2, '0')}/${String(plan.periods).padStart(2, '0')} 期)`,
-      note: '分期自动/手动入账',
+      note: '分期入账',
       source: 'installment'
     });
-    return tx;
   }
 
   settleInstallment(id) {
     const plan = this.state.installments.find((p) => p.id === id);
     if (!plan) return;
     plan.paidPeriods = plan.periods;
-    this.notify({ kind: 'installment_update' });
+    this.persist();
   }
 
   deleteInstallment(id) {
     this.state.installments = this.state.installments.filter((p) => p.id !== id);
-    this.notify({ kind: 'installment_update' });
+    this.persist();
   }
 
   addCreditCard(card) {
     const id = 'cc-' + Date.now().toString(36);
     this.state.cards.push({
       id,
-      bank: card.bank || '自定义银行',
-      name: card.name || '信用卡',
+      bank: card.bank || '信用卡',
+      name: card.name || '我的信用卡',
       last4: String(card.last4 || '0000').slice(-4),
       billingDay: Math.min(28, Math.max(1, parseInt(card.billingDay, 10) || 10)),
       dueDay: Math.min(28, Math.max(1, parseInt(card.dueDay, 10) || 28)),
-      limit: Number(card.limit) || 30000,
-      color: card.color || '#5348E0'
+      limit: Number(card.limit) || 0
     });
-    this.notify({ kind: 'card_update' });
+    this.persist();
   }
 
   deleteCreditCard(id) {
     this.state.cards = this.state.cards.filter((c) => c.id !== id);
-    this.notify({ kind: 'card_update' });
+    this.persist();
   }
 
   exportJSON() {
@@ -252,18 +232,10 @@ class LedgerStore {
     if (!parsed || !Array.isArray(parsed.transactions)) {
       throw new Error('备份文件格式不正确');
     }
-    this.state = {
-      ...createSeedState(),
-      ...parsed,
-      isDemo: false
-    };
-    this.notify({ kind: 'import_json' });
+    this.state = { ...createCleanState(), ...parsed };
+    this.persist();
   }
 }
-
-/* ==========================================================================
-   Financial Intelligence Helpers
-   ========================================================================== */
 
 export function getMonthTransactions(transactions, year, month) {
   return transactions
@@ -280,9 +252,7 @@ export function computeMonthSummary(state, year, month) {
   let income = 0;
   let couponSaved = 0;
   let installmentSpent = 0;
-
   const byChannel = {};
-  const byCategory = {};
   const byDay = {};
 
   for (const t of txs) {
@@ -293,30 +263,18 @@ export function computeMonthSummary(state, year, month) {
     expense += t.amount;
     couponSaved += t.couponSaved || 0;
     if (t.channel === 'installment') installmentSpent += t.amount;
-
     byChannel[t.channel] = (byChannel[t.channel] || 0) + t.amount;
-    byCategory[t.category] = (byCategory[t.category] || 0) + t.amount;
     const day = new Date(t.date).getDate();
     byDay[day] = (byDay[day] || 0) + t.amount;
   }
 
-  // Active monthly installment commitment (those not yet settled)
   const activePlans = state.installments.filter((p) => p.paidPeriods < p.periods);
   const committedInstallments = activePlans.reduce((sum, p) => sum + p.monthlyAmount, 0);
   const remainingUnbookedInst = Math.max(0, committedInstallments - installmentSpent);
-
-  const now = new Date();
   const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const isCurrentMonth = now.getFullYear() === year && now.getMonth() === month;
-  const remainingDays = isCurrentMonth ? Math.max(1, daysInMonth - now.getDate() + 1) : daysInMonth;
-  const monthProgressPct = isCurrentMonth ? Math.min(100, (now.getDate() / daysInMonth) * 100) : 100;
+  const budget = state.monthlyBudget || 0;
+  const safeRemaining = budget > 0 ? Math.max(0, budget - expense - remainingUnbookedInst) : 0;
 
-  const budget = state.monthlyBudget || 6000;
-  const effectiveSpent = expense + remainingUnbookedInst;
-  const safeRemaining = Math.max(0, budget - effectiveSpent);
-  const dailySafeToSpend = safeRemaining / remainingDays;
-
-  // Delivery & Flash Commerce specific insight
   const meituanTxs = txs.filter((t) => t.type === 'expense' && t.channel === 'meituan');
   const taobaoTxs = txs.filter((t) => t.type === 'expense' && t.channel === 'taobao_flash');
 
@@ -330,13 +288,8 @@ export function computeMonthSummary(state, year, month) {
     committedInstallments,
     budget,
     safeRemaining,
-    dailySafeToSpend,
-    remainingDays,
     daysInMonth,
-    monthProgressPct,
-    isCurrentMonth,
     byChannel,
-    byCategory,
     byDay,
     deliveryStats: {
       meituanCount: meituanTxs.length,
@@ -349,66 +302,42 @@ export function computeMonthSummary(state, year, month) {
   };
 }
 
-/**
- * Computes exact interest-free grace period if swiping this credit card TODAY.
- */
 export function computeCardGraceInfo(card, today = new Date()) {
   const y = today.getFullYear();
   const m = today.getMonth();
   const d = today.getDate();
 
-  // Next statement date
   let stmtDate = new Date(y, m, card.billingDay);
-  if (d >= card.billingDay) {
-    stmtDate = new Date(y, m + 1, card.billingDay);
-  }
+  if (d >= card.billingDay) stmtDate = new Date(y, m + 1, card.billingDay);
 
-  // Due date following that statement date
   let dueDate = new Date(stmtDate.getFullYear(), stmtDate.getMonth(), card.dueDay);
-  if (card.dueDay <= card.billingDay) {
-    dueDate = new Date(stmtDate.getFullYear(), stmtDate.getMonth() + 1, card.dueDay);
-  }
+  if (card.dueDay <= card.billingDay) dueDate = new Date(stmtDate.getFullYear(), stmtDate.getMonth() + 1, card.dueDay);
 
   const startOfToday = new Date(y, m, d);
-  const graceDays = Math.round((dueDate - startOfToday) / 86400000);
-  const daysToStmt = Math.round((stmtDate - startOfToday) / 86400000);
-
   return {
     card,
-    graceDays,
-    daysToStmt,
-    stmtLabel: `${stmtDate.getMonth() + 1}/${stmtDate.getDate()}`,
+    graceDays: Math.round((dueDate - startOfToday) / 86400000),
     dueLabel: `${dueDate.getMonth() + 1}/${dueDate.getDate()}`
   };
 }
 
-/**
- * Projects future 6 months of fixed credit card installment obligations.
- */
 export function computeInstallmentWaterfall(installments, refDate = new Date()) {
   const months = [];
   for (let offset = 0; offset < 6; offset++) {
     const dt = new Date(refDate.getFullYear(), refDate.getMonth() + offset, 1);
     let total = 0;
-    let activeCount = 0;
     for (const plan of installments) {
       const remaining = plan.periods - plan.paidPeriods;
-      // Offset 0 = current month (if remaining > 0 or already paid this month), offset >= 1 = future remaining
       if (offset === 0) {
-        if (plan.paidPeriods <= plan.periods && remaining >= 0) {
-          total += plan.monthlyAmount;
-          activeCount++;
-        }
+        if (plan.paidPeriods <= plan.periods && remaining >= 0) total += plan.monthlyAmount;
       } else if (remaining >= offset) {
         total += plan.monthlyAmount;
-        activeCount++;
       }
     }
     months.push({
       label: `${dt.getMonth() + 1}月`,
       fullLabel: `${dt.getFullYear()}年${dt.getMonth() + 1}月`,
-      total: Math.round(total * 100) / 100,
-      activeCount
+      total: Math.round(total * 100) / 100
     });
   }
   return months;
