@@ -175,8 +175,9 @@ export function parseSmartInput(rawText, cards = []) {
     couponSaved = parseFloat(couponMatch[1]);
   }
 
-  // 6. Extract Main Amount
+  // 6. Extract Main Amount (preserving model numbers like M4, iPhone 17, 15寸, 256GB!)
   let amount = null;
+  let matchedPriceToken = '';
 
   // 6a. Arithmetic expression inline e.g. "42.5-10" or "88/2"
   const exprMatch = raw.match(/(\d+(?:\.\d+)?\s*[+\-*/]\s*\d+(?:\.\d+)?)/);
@@ -184,7 +185,7 @@ export function parseSmartInput(rawText, cards = []) {
     const evaluated = safeEvalArithmetic(exprMatch[1]);
     if (evaluated !== null) {
       amount = evaluated;
-      // If subtraction like "42.5-10", treat subtracted part as coupon savings if coupon not explicit!
+      matchedPriceToken = exprMatch[0];
       const subParts = exprMatch[1].match(/^(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)$/);
       if (subParts && couponSaved === 0) {
         couponSaved = parseFloat(subParts[2]);
@@ -192,18 +193,20 @@ export function parseSmartInput(rawText, cards = []) {
     }
   }
 
-  // 6b. Currency-tagged numbers (RMB / ￥ / ¥ / 元 / 块)
+  // 6b. Currency-tagged or explicit per-month numbers (RMB / ￥ / ¥ / 元 / 块 / 每期508.8)
   if (amount === null) {
-    const currMatch = raw.match(/(?:人民币|RMB|￥|¥)\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)/i)
+    const currMatch = raw.match(/(?:每期|每月|月供)\s*[¥￥]?\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)/)
+      || raw.match(/(?:人民币|RMB|￥|¥)\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)/i)
       || raw.match(/(\d+(?:,\d{3})*(?:\.\d{1,2})?)\s*(?:元|块|RMB)/i);
     if (currMatch) {
       amount = parseFloat(currMatch[1].replace(/,/g, ''));
+      matchedPriceToken = currMatch[0];
     }
   }
 
-  // 6c. Standalone numbers (excluding dates, tail4, periods, coupon)
+  // 6c. Standalone numbers (excluding dates, tail4, periods, coupon, AND product model/spec numbers like M4, 15寸, 256GB!)
   if (amount === null) {
-    let scrubbed = raw
+    const scrubbed = raw
       .replace(/尾号\s*\d{4}/g, ' ')
       .replace(/\d{1,2}月\d{1,2}日/g, ' ')
       .replace(/\d{1,2}:\d{2}/g, ' ')
@@ -211,10 +214,22 @@ export function parseSmartInput(rawText, cards = []) {
       .replace(/已还\s*\d{1,2}\s*期/g, ' ')
       .replace(/(?:分|共)?\s*\d{1,2}\s*期/g, ' ')
       .replace(/费率\s*\d+(?:\.\d+)?\s*%?/g, ' ')
-      .replace(/(?:满\d+)?(?:减|立减|红包|抵扣|优惠|补贴|省|神券)\s*[¥￥]?\s*\d+(?:\.\d{1,2})?/g, ' ');
-    const numMatch = scrubbed.match(/(\d+(?:\.\d{1,2})?)/);
-    if (numMatch) {
-      amount = parseFloat(numMatch[1]);
+      .replace(/(?:满\d+)?(?:减|立减|红包|抵扣|优惠|补贴|省|神券)\s*[¥￥]?\s*\d+(?:\.\d{1,2})?/g, ' ')
+      .replace(/[A-Za-z]+\d+(?:\.\d+)?/g, ' ')
+      .replace(/\b(?:iphone|ipad|watch|pixel|mate|pura|xiaomi|redmi|find|x)\s*\d{1,2}\b/gi, ' ')
+      .replace(/\d+(?:\.\d+)?\s*(?:寸|英寸|gb|tb|g|ml|l|kg|克|斤|杯|瓶|盒|袋|包|件|个|份|人|号|楼|层)/gi, ' ');
+    const allNums = [...scrubbed.matchAll(/(?:^|[\s,，])(\d+(?:\.\d{1,2})?)(?=$|[\s,，])/g)];
+    if (allNums.length > 0) {
+      // Pick the last standalone numeric token (in natural Chinese phrases like "iPhone 17 6999" or "MacBook 8999", price comes after model)
+      const picked = allNums[allNums.length - 1];
+      amount = parseFloat(picked[1]);
+      matchedPriceToken = picked[1];
+    } else {
+      const fallbackNum = scrubbed.match(/(\d+(?:\.\d{1,2})?)/);
+      if (fallbackNum) {
+        amount = parseFloat(fallbackNum[1]);
+        matchedPriceToken = fallbackNum[1];
+      }
     }
   }
 
@@ -238,14 +253,18 @@ export function parseSmartInput(rawText, cards = []) {
     merchant = raw
       .replace(/【[^】]+】/g, ' ')
       .replace(/(微信支付凭证|支付宝付款成功|付款成功|付款给|消费人民币|您尾号\d+信用卡)/g, ' ')
-      .replace(/(美团外卖|美团|淘宝闪购|闪购|微信支付|微信|支付宝|招行信用卡|中信信用卡|交行信用卡|信用卡|免息|0息|零息)/g, ' ')
+      .replace(/(美团外卖|美团|淘宝闪购|闪购|微信支付|微信|支付宝|招行信用卡|招行卡|中信信用卡|交行信用卡|信用卡|免息|0息|零息|每期|每月|月供|实付|已优惠|已省)/g, ' ')
       .replace(/(?:满\d+)?(?:减|立减|红包|抵扣|优惠|补贴|省|神券)\s*[¥￥]?\s*\d+(?:\.\d{1,2})?/g, ' ')
       .replace(/(?:当前)?第\s*\d{1,2}\s*期/g, ' ')
       .replace(/已还\s*\d{1,2}\s*期/g, ' ')
       .replace(/(?:分|共)?\s*\d{1,2}\s*期/g, ' ')
       .replace(/费率\s*\d+(?:\.\d+)?\s*%?/g, ' ')
-      .replace(/(\d+(?:\.\d+)?\s*[+\-*/]\s*\d+(?:\.\d+)?)/g, ' ')
-      .replace(/[¥￥]?\d+(?:,\d{3})*(?:\.\d{1,2})?\s*(?:元|块)?/g, ' ')
+      .replace(/(\d+(?:\.\d+)?\s*[+\-*/]\s*\d+(?:\.\d+)?)/g, ' ');
+    if (matchedPriceToken) {
+      const escaped = matchedPriceToken.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      merchant = merchant.replace(new RegExp(`[¥￥]?\\s*${escaped}\\s*(?:元|块|RMB)?`, 'i'), ' ');
+    }
+    merchant = merchant
       .replace(/[，,。：:；;!！?？]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();

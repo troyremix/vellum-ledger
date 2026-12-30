@@ -1,6 +1,7 @@
 /* ==========================================================================
-   VELLUM · 素笺 v2 — Minimalist, High-Clarity View Renderers
-   Zero clutter, zero fake data, clear guidance, progressive disclosure.
+   VELLUM · 素笺 v3.0 — Hybrid Atelier Hero + Obsidian Precision Views
+   Scheme A Hero Cards + Scheme B Non-Truncating Cards & Gantt Timeline
+   Zero coupon clutter. Pure quiet-luxury clarity.
    ========================================================================== */
 
 import {
@@ -39,13 +40,8 @@ function splitMoney(n) {
   return { i, d: '.' + (d || '00') };
 }
 
-function getAgeClass(iso) {
-  const now = new Date();
-  const d = new Date(iso);
-  const diff = Math.floor((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
-  if (diff <= 0) return 'age-fresh';
-  if (diff <= 4) return 'age-recent';
-  return 'age-archival';
+function stripPeriodSuffix(title) {
+  return String(title || '').replace(/\s*\(第\s*\d+\/\d+\s*期\)\s*$/, '').trim();
 }
 
 function formatDayLabel(iso) {
@@ -61,8 +57,13 @@ function formatDayLabel(iso) {
   return md;
 }
 
+function computePayoffDateLabel(remainPeriods, refDate = new Date()) {
+  const dt = new Date(refDate.getFullYear(), refDate.getMonth() + remainPeriods, 1);
+  return `${dt.getFullYear()}.${String(dt.getMonth() + 1).padStart(2, '0')}`;
+}
+
 /* ==========================================================================
-   TAB 1: 账本 · LEDGER (Serene, Unmistakable Home)
+   TAB 1: 账本 · LEDGER (Scheme A Hero Card + Scheme B Independent Cards)
    ========================================================================== */
 export function renderLedgerView(state, ui) {
   const summary = computeMonthSummary(state, ui.year, ui.month);
@@ -76,7 +77,6 @@ export function renderLedgerView(state, ui) {
     txs = txs.filter((t) => t.channel === ui.channelFilter);
   }
 
-  // Group by calendar date
   const groups = [];
   const map = new Map();
   for (const tx of txs) {
@@ -93,41 +93,58 @@ export function renderLedgerView(state, ui) {
   }
 
   const isBrandNew = state.transactions.length === 0;
+  const now = new Date();
+  const elapsedDays = (ui.year === now.getFullYear() && ui.month === now.getMonth())
+    ? Math.max(1, now.getDate())
+    : summary.daysInMonth;
+  const dailyAvg = summary.expense / elapsedDays;
 
   return `
-    <!-- 1. Calm Monthly Summary Card -->
-    <section class="summary-card">
-      <div class="summary-label-row">
-        <span>${ui.month + 1}月支出${summary.income > 0 ? ` · 收入 +¥${formatMoney(summary.income)}` : ''}</span>
-        <button class="budget-link" data-action="open-budget">
+    <!-- Scheme A Sculpted Hero Card -->
+    <section class="hero-card">
+      <div class="hero-top">
+        <span>${ui.month + 1}月支出 · ${summary.txs.length} 笔</span>
+        <button class="hero-pill-btn" data-action="open-budget">
           ${hasBudget ? `余 ¥${Math.round(summary.safeRemaining).toLocaleString()}` : '设置月预算'}
         </button>
       </div>
 
-      <div class="summary-amount">
+      <div class="hero-amount">
         <span class="yen">¥</span>${i}<span class="cents">${d}</span>
       </div>
 
       ${hasBudget ? `
-        <div class="horizon-line-wrap">
-          <div class="horizon-track">
-            <div class="horizon-spent" style="width:${spentPct.toFixed(1)}%"></div>
-            ${instPct > 0 ? `<div class="horizon-inst" style="width:${instPct.toFixed(1)}%"></div>` : ''}
+        <div class="hero-progress-wrap">
+          <div class="hero-track">
+            <div class="hero-seg-spent" style="width:${spentPct.toFixed(1)}%"></div>
+            ${instPct > 0 ? `<div class="hero-seg-inst" style="width:${instPct.toFixed(1)}%"></div>` : ''}
           </div>
-          <div class="summary-footnote">
-            <span>预算 ¥${summary.budget.toLocaleString()} · 已用 ${Math.round(spentPct)}%</span>
-            ${summary.couponSaved > 0 ? `<span class="saved">优惠省 ¥${formatMoney(summary.couponSaved)}</span>` : ''}
+          <div style="margin-top:8px;display:flex;justify-content:space-between;font-size:11.5px;color:var(--hero-muted)">
+            <span>月预算 ¥${summary.budget.toLocaleString()} · 已用 ${Math.round(spentPct)}%</span>
+            ${summary.remainingUnbookedInst > 0 ? `<span style="color:var(--accent)">待入账分期 ¥${Math.round(summary.remainingUnbookedInst)}</span>` : ''}
           </div>
         </div>
-      ` : (summary.couponSaved > 0 || summary.committedInstallments > 0 ? `
-        <div class="summary-footnote" style="margin-top:14px">
-          ${summary.couponSaved > 0 ? `<span class="saved">本月神券/补贴省 ¥${formatMoney(summary.couponSaved)}</span>` : '<span></span>'}
-          ${summary.committedInstallments > 0 ? `<span class="mono">待还分期 ¥${Math.round(summary.committedInstallments)}/月</span>` : ''}
+      ` : ''}
+
+      ${(summary.txs.length > 0 || summary.committedInstallments > 0) ? `
+        <div class="hero-meta-grid">
+          <div>
+            <div class="hero-meta-k">日均支出</div>
+            <div class="hero-meta-v">¥${formatMoney(dailyAvg)}</div>
+          </div>
+          <div>
+            <div class="hero-meta-k">本月收入</div>
+            <div class="hero-meta-v ${summary.income > 0 ? 'sage' : ''}">${summary.income > 0 ? '+¥' + formatMoney(summary.income) : '¥0.00'}</div>
+          </div>
+          <div style="text-align:right">
+            <div class="hero-meta-k">分期月供</div>
+            <div class="hero-meta-v ${summary.committedInstallments > 0 ? 'gold' : ''}">¥${Math.round(summary.committedInstallments).toLocaleString()}</div>
+          </div>
         </div>
-      ` : '')}
+      ` : ''}
     </section>
 
-    <!-- 2. Quiet One-Line Smart Capture Bar -->
+    <!-- Quiet One-Line Smart Capture Bar -->
     <section class="quick-bar" id="quick-bar">
       <div class="quick-bar-row">
         <input
@@ -143,41 +160,41 @@ export function renderLedgerView(state, ui) {
       ${ui.capturePreview ? renderQuickPreview(ui.capturePreview) : ''}
     </section>
 
-    <!-- 3. Either Clear 3-Step Start Guide (When Empty) OR Clean Paper Ledger -->
+    <!-- Empty Welcome Guide OR Scheme B Independent Non-Truncating Ledger Cards -->
     ${isBrandNew ? `
       <section class="welcome-card">
         <div class="welcome-head">
           <h2 class="welcome-title">纸面已净，随时记下第一笔</h2>
-          <p class="welcome-sub">没有测试数据，所有账目仅保存在你自己的设备本地。</p>
+          <p class="welcome-sub">零测试数据，所有账目仅保存在你自己的设备本地。</p>
         </div>
 
         <div class="guide-steps">
           <div class="guide-step">
             <span class="step-num">1</span>
             <div>
-              <div class="step-title">两种最快记账方式</div>
-              <div class="step-desc">点右下角橙色 <strong>「+ 记一笔」</strong> 用大键盘输入；或在上方输入框直接写 <strong>「美团 32 微信」</strong>、<strong>「淘宝闪购 霸王茶姬 18 支付宝」</strong> 回车落账。</div>
+              <div class="step-title">极速记账</div>
+              <div class="step-desc">点右下角 <strong>「+ 记一笔」</strong> 用键盘输入；或在上方直接写 <strong>「美团 32 微信」</strong>、<strong>「淘宝闪购 霸王茶姬 18 支付宝」</strong> 回车落账。</div>
             </div>
           </div>
           <div class="guide-step">
             <span class="step-num">2</span>
             <div>
               <div class="step-title">iPhone 轻点背面 · 无感自动记</div>
-              <div class="step-desc">点右上角 <strong>设置</strong>，30 秒配置苹果自带快捷指令，微信、支付宝、美团、淘宝闪购付款后轻敲手机背面即自动识别记账。</div>
+              <div class="step-desc">点右上角 <strong>设置</strong>，30 秒配置苹果快捷指令，微信、支付宝、美团、淘宝闪购付款后轻敲背面即自动识别。</div>
             </div>
           </div>
           <div class="guide-step">
             <span class="step-num">3</span>
             <div>
-              <div class="step-title">信用卡分期 & 历史账单导入</div>
-              <div class="step-desc">记账选 <strong>「分期」</strong> 自动拆分未来月供；也可以在 <strong>设置</strong> 里直接导入微信或支付宝导出的 CSV 账单。</div>
+              <div class="step-title">信用卡分期时间轴</div>
+              <div class="step-desc">记账选 <strong>「分期」</strong>（支持按总价或每期月供、自选当前第几期），自动生成未来半年甘特跨度图。</div>
             </div>
           </div>
         </div>
 
         <div class="welcome-cta-row">
           <button class="btn-flat accent" data-action="open-keypad">+ 记下第一笔</button>
-          <button class="btn-flat" data-action="open-settings">配置无感记账 / 导入账单</button>
+          <button class="btn-flat" data-action="open-settings">无感接入 / 导入账单</button>
         </div>
       </section>
     ` : (summary.txs.length === 0 ? `
@@ -198,7 +215,7 @@ export function renderLedgerView(state, ui) {
           <button class="filter-chip ${ui.channelFilter === 'all' ? 'active' : ''}" data-action="filter-channel" data-channel="all">全部</button>
           ${CHANNEL_LIST.map((ch) => `
             <button class="filter-chip ${ui.channelFilter === ch.id ? 'active' : ''}" data-action="filter-channel" data-channel="${ch.id}">
-              <span style="width:7px;height:7px;border-radius:50%;background:${ch.color}"></span>
+              <span class="ch-dot" style="background:${ch.color}"></span>
               ${ch.short}
             </button>
           `).join('')}
@@ -211,10 +228,10 @@ export function renderLedgerView(state, ui) {
         <section class="day-group">
           <div class="day-head">
             <span class="day-title">${formatDayLabel(grp.date)}</span>
-            <span class="day-sum">¥${formatMoney(grp.total)}</span>
+            <span class="day-sum">${grp.items.length} 笔 · ¥${formatMoney(grp.total)}</span>
           </div>
-          <div class="receipt-list">
-            ${grp.items.map((tx) => renderTxRow(tx, ui)).join('')}
+          <div class="tx-cards-stack">
+            ${grp.items.map((tx) => renderTxCard(tx, state.cards, ui)).join('')}
           </div>
         </section>
       `).join('')}
@@ -227,8 +244,7 @@ export function renderQuickPreviewInner(p) {
   return `
     <span style="padding:2px 8px;border-radius:6px;background:${ch.soft};color:${ch.color};font-size:11.5px;font-weight:600">${ch.short}</span>
     <strong>${escapeHTML(p.merchant)}</strong>
-    ${p.couponSaved > 0 ? `<span class="tag-saved" style="font-size:12px">省¥${p.couponSaved}</span>` : ''}
-    ${p.installmentPlan ? `<span class="tag-inst" style="font-size:12px">第${p.installmentPlan.currentPeriod || 1}/${p.installmentPlan.periods}期</span>` : ''}
+    ${p.installmentPlan ? `<span class="inst-pill">第${p.installmentPlan.currentPeriod || 1}/${p.installmentPlan.periods}期</span>` : ''}
     <span class="mono" style="font-weight:600">${p.type === 'income' ? '+' : '¥'}${formatMoney(p.amount)}</span>
   `;
 }
@@ -242,36 +258,46 @@ function renderQuickPreview(p) {
   `;
 }
 
-function renderTxRow(tx, ui) {
+/* Scheme B Golden 2-Tier Independent Card (Full Wrapping Title — NEVER Truncates!) */
+function renderTxCard(tx, cards, ui) {
   const ch = CHANNELS[tx.channel] || CHANNELS.wechat;
   const cat = CATEGORIES[tx.category] || CATEGORIES.dining;
+  const card = cards.find((c) => c.id === tx.cardId);
+  const sub = SUB_PAY_RAILS.find((r) => r.id === tx.subPay);
   const dt = new Date(tx.date);
   const hm = `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+  const displayTitle = tx.installmentMeta ? stripPeriodSuffix(tx.merchant) : tx.merchant;
+
   return `
     <article
-      class="tx-row ${getAgeClass(tx.date)} ${ui.lastPrintedId === tx.id ? 'just-printed' : ''}"
+      class="tx-card ${ui.lastPrintedId === tx.id ? 'just-printed' : ''}"
       data-action="inspect-tx"
       data-tx-id="${tx.id}"
     >
-      <div class="ch-badge" style="background:${ch.soft};color:${ch.color}">${ch.svg}</div>
-      <div class="tx-mid">
-        <div class="tx-name">${escapeHTML(tx.merchant)}</div>
-        <div class="tx-meta">
-          <span>${ch.short} · ${cat.name}</span>
-          ${tx.couponSaved > 0 ? `<span class="tag-saved">省¥${tx.couponSaved}</span>` : ''}
-          ${tx.installmentMeta ? `<span class="tag-inst">${tx.installmentMeta.current}/${tx.installmentMeta.total}期</span>` : ''}
-          <span class="mono">${hm}</span>
+      <div class="tx-card-top">
+        <div class="tx-title">${escapeHTML(displayTitle)}</div>
+        <div class="tx-amount ${tx.type === 'income' ? 'income' : ''}">
+          ${tx.type === 'income' ? '+' : '-'}¥${formatMoney(tx.amount)}
         </div>
       </div>
-      <div class="tx-amt ${tx.type === 'income' ? 'income' : ''}">
-        ${tx.type === 'income' ? '+' : '-'}¥${formatMoney(tx.amount)}
+      <div class="tx-card-bot">
+        <div class="tx-tags">
+          <span class="ch-dot-label" style="color:${ch.color}">
+            <span class="ch-dot" style="background:${ch.color}"></span>
+            ${ch.short}
+          </span>
+          ${tx.installmentMeta ? `<span class="inst-pill">第 ${tx.installmentMeta.current}/${tx.installmentMeta.total} 期</span>` : ''}
+          ${card ? `<span>· ${escapeHTML(card.name)}</span>` : (sub ? `<span>· ${sub.label}</span>` : '')}
+          <span>· ${cat.name}</span>
+        </div>
+        <span class="tx-time">${hm}</span>
       </div>
     </article>
   `;
 }
 
 /* ==========================================================================
-   TAB 2: 统计 · INSIGHTS (Clean & Effortless to Read)
+   TAB 2: 统计 · INSIGHTS
    ========================================================================== */
 export function renderInsightsView(state, ui) {
   const summary = computeMonthSummary(state, ui.year, ui.month);
@@ -297,7 +323,6 @@ export function renderInsightsView(state, ui) {
   const dayTxs = ui.journalDay ? summary.txs.filter((t) => new Date(t.date).getDate() === ui.journalDay) : [];
 
   return `
-    <!-- Payment Channel Breakdown -->
     <section class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
         <div>
@@ -321,7 +346,7 @@ export function renderInsightsView(state, ui) {
           const pct = summary.expense > 0 ? Math.round((val / summary.expense) * 100) : 0;
           return `
             <div class="breakdown-row">
-              <span style="width:9px;height:9px;border-radius:3px;background:${ch.color}"></span>
+              <span class="ch-dot" style="width:9px;height:9px;border-radius:3px;background:${ch.color}"></span>
               <span>${ch.name}</span>
               <span class="mono" style="font-size:12px;color:var(--ink-3)">${pct}%</span>
               <span class="mono" style="font-weight:600">¥${formatMoney(val)}</span>
@@ -331,26 +356,22 @@ export function renderInsightsView(state, ui) {
       </div>
     </section>
 
-    <!-- Delivery & Flash Commerce (Shown ONLY if you actually have orders) -->
     ${hasDelivery ? `
       <section class="card">
         <h3 class="card-title">外卖与闪购小计</h3>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px">
-          <div style="padding:14px;border-radius:14px;background:var(--bg-canvas)">
-            <div style="font-size:12.5px;color:var(--ink-2)">美团外卖 (${ds.meituanCount}单)</div>
+          <div style="padding:14px;border-radius:14px;background:var(--bg-surface-2)">
+            <div style="font-size:12px;color:var(--ink-2)">美团外卖 · ${ds.meituanCount} 单</div>
             <div class="mono" style="font-size:20px;font-weight:600;margin-top:6px">¥${formatMoney(ds.meituanTotal)}</div>
-            ${ds.meituanSaved > 0 ? `<div style="font-size:11.5px;color:var(--positive);margin-top:3px">神券省 ¥${ds.meituanSaved.toFixed(1)}</div>` : ''}
           </div>
-          <div style="padding:14px;border-radius:14px;background:var(--bg-canvas)">
-            <div style="font-size:12.5px;color:var(--ink-2)">淘宝闪购 (${ds.taobaoCount}单)</div>
+          <div style="padding:14px;border-radius:14px;background:var(--bg-surface-2)">
+            <div style="font-size:12px;color:var(--ink-2)">淘宝闪购 · ${ds.taobaoCount} 单</div>
             <div class="mono" style="font-size:20px;font-weight:600;margin-top:6px">¥${formatMoney(ds.taobaoTotal)}</div>
-            ${ds.taobaoSaved > 0 ? `<div style="font-size:11.5px;color:var(--positive);margin-top:3px">红包省 ¥${ds.taobaoSaved.toFixed(1)}</div>` : ''}
           </div>
         </div>
       </section>
     ` : ''}
 
-    <!-- Spending Calendar Dot Matrix -->
     <section class="card">
       <h3 class="card-title">消费日历</h3>
       <div class="card-sub">圆点越大表示当日支出越多，点击日期可看明细</div>
@@ -370,14 +391,14 @@ export function renderInsightsView(state, ui) {
       </div>
 
       ${ui.journalDay ? `
-        <div style="margin-top:14px;padding-top:12px;border-top:0.5px dashed var(--line-dashed)">
-          <div style="display:flex;justify-content:space-between;margin-bottom:8px;font-size:13.5px">
+        <div style="margin-top:16px;padding-top:14px;border-top:0.5px dashed var(--line-dashed)">
+          <div style="display:flex;justify-content:space-between;margin-bottom:10px;font-size:13.5px">
             <strong>${ui.month + 1}月${ui.journalDay}日</strong>
             <span class="mono">¥${formatMoney(summary.byDay[ui.journalDay] || 0)}</span>
           </div>
           ${dayTxs.length === 0
             ? `<div style="font-size:12.5px;color:var(--ink-3)">当天零支出</div>`
-            : `<div class="receipt-list">${dayTxs.map((tx) => renderTxRow(tx, ui)).join('')}</div>`}
+            : `<div class="tx-cards-stack">${dayTxs.map((tx) => renderTxCard(tx, state.cards, ui)).join('')}</div>`}
         </div>
       ` : ''}
     </section>
@@ -385,118 +406,190 @@ export function renderInsightsView(state, ui) {
 }
 
 /* ==========================================================================
-   TAB 3: 分期 · INSTALLMENTS & CREDIT CARDS
+   TAB 3: 分期 · SCHEME A DONUT HERO + SCHEME B HORIZONTAL GANTT TIMELINE
    ========================================================================== */
 export function renderCreditView(state) {
   const active = state.installments.filter((p) => !p.settled && p.paidPeriods < p.periods);
   const completed = state.installments.filter((p) => p.settled || p.paidPeriods >= p.periods);
   const monthlyTotal = Math.round(active.reduce((s, p) => s + p.monthlyAmount, 0) * 100) / 100;
   const remainTotal = Math.round(active.reduce((s, p) => s + p.monthlyAmount * (p.periods - p.paidPeriods), 0) * 100) / 100;
-  const waterfall = computeInstallmentWaterfall(state.installments);
-  const maxWf = Math.max(1, ...waterfall.map((w) => w.total));
+  const paidTotal = active.reduce((s, p) => s + p.monthlyAmount * p.paidPeriods, 0);
+  const grandTotal = paidTotal + remainTotal;
+  const paidPct = grandTotal > 0 ? Math.round((paidTotal / grandTotal) * 100) : 0;
+  const dashOffset = Math.round(176 - (176 * paidPct) / 100);
 
+  const waterfall = computeInstallmentWaterfall(state.installments);
+  const firstDropIdx = waterfall.findIndex((w, idx) => idx > 0 && w.total < waterfall[0].total);
+  const firstDrop = firstDropIdx > 0 ? waterfall[firstDropIdx] : null;
+  const dropDiff = firstDrop ? Math.round(waterfall[0].total - firstDrop.total) : 0;
+
+  const { i, d } = splitMoney(monthlyTotal);
   const graceList = state.cards.map((c) => computeCardGraceInfo(c)).sort((a, b) => b.graceDays - a.graceDays);
   const best = graceList[0];
 
   return `
-    <!-- Installment Overview -->
-    <section class="card">
-      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">
-        <div>
-          <div style="font-size:12.5px;color:var(--ink-3)">进行中的分期月供（${active.length} 笔）</div>
-          <div class="mono" style="font-size:32px;font-weight:600;margin-top:4px">¥${formatMoney(monthlyTotal)}<span style="font-size:13px;color:var(--ink-3);font-weight:400">/月</span></div>
-          ${remainTotal > 0 ? `<div class="card-sub">后续剩余待还总计 ¥${formatMoney(remainTotal)}</div>` : ''}
+    <!-- Scheme A Sculpted Hero Card with SVG Donut Progress Ring -->
+    <section class="hero-card">
+      <div class="inst-hero-flex">
+        <div style="min-width:0;flex:1">
+          <div style="font-size:12px;color:var(--hero-muted)">进行中分期月供 · ${active.length} 笔</div>
+          <div class="hero-amount" style="margin-top:6px">
+            <span class="yen">¥</span>${i}<span class="cents">${d}</span>
+          </div>
+          <div style="margin-top:12px;display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:12px">
+            ${firstDrop ? `<span class="liberation-badge">${firstDrop.label}起减负 -¥${dropDiff}</span>` : ''}
+            ${remainTotal > 0 ? `<span class="mono" style="color:var(--hero-muted)">后续待还 ¥${formatMoney(remainTotal)}</span>` : `<span style="color:var(--hero-muted)">暂无待还分期</span>`}
+          </div>
         </div>
-        <button class="btn-flat accent" style="height:38px" data-action="open-installment-keypad">+ 记分期</button>
+
+        ${active.length > 0 ? `
+          <div class="donut-wrap" title="总体分期清偿进度 ${paidPct}%">
+            <svg viewBox="0 0 68 68">
+              <circle cx="34" cy="34" r="28" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="5.5"/>
+              <circle cx="34" cy="34" r="28" fill="none" stroke="var(--accent)" stroke-width="5.5" stroke-dasharray="176" stroke-dashoffset="${dashOffset}" stroke-linecap="round"/>
+            </svg>
+            <div class="donut-label">
+              <div class="donut-pct">${paidPct}%</div>
+              <div class="donut-sub">已还</div>
+            </div>
+          </div>
+        ` : `
+          <button class="btn-flat accent" style="height:38px;flex-shrink:0" data-action="open-installment-keypad">+ 记分期</button>
+        `}
       </div>
+    </section>
 
-      ${active.length > 0 ? `
-        <div class="waterfall-chart">
-          ${waterfall.map((w) => {
-            const h = w.total > 0 ? Math.max(8, (w.total / maxWf) * 100) : 3;
-            return `
-              <div class="wf-col">
-                <span class="mono" style="font-size:10px;color:var(--ink-2)">${w.total > 0 ? '¥' + Math.round(w.total) : '0'}</span>
-                <div class="wf-bar-wrap"><div class="wf-bar" style="height:${h}%"></div></div>
-                <span class="mono" style="font-size:11px;color:var(--ink-3)">${w.label}</span>
-              </div>
-            `;
-          }).join('')}
+    <!-- Scheme B Horizontal 6-Month Gantt Timeline -->
+    ${active.length > 0 ? `
+      <section class="gantt-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+          <div>
+            <h3 class="card-title">未来半年分期跨度</h3>
+            <div class="card-sub">一目了然看到每笔分期几月还完</div>
+          </div>
+          <button class="budget-link primary" data-action="open-installment-keypad">+ 记分期</button>
         </div>
 
-        <div style="display:flex;flex-direction:column;gap:10px;margin-top:18px">
-          ${active.map((plan) => {
-            const remain = plan.periods - plan.paidPeriods;
-            const remainAmt = Math.round(remain * plan.monthlyAmount * 100) / 100;
-            const cols = Math.min(plan.periods, 12);
-            return `
-              <div class="inst-item">
-                <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px">
-                  <div>
-                    <strong style="font-size:14.5px">${escapeHTML(plan.title)}</strong>
-                    <div style="font-size:11.5px;color:var(--ink-3);margin-top:2px">总计 ¥${formatMoney(plan.totalAmount)} · 剩余约 ¥${formatMoney(remainAmt)}</div>
-                  </div>
-                  <span class="mono" style="font-weight:600;color:var(--accent);flex-shrink:0">¥${formatMoney(plan.monthlyAmount)}/月</span>
-                </div>
-                <div class="inst-ticks" style="grid-template-columns:repeat(${cols},1fr)">
-                  ${Array.from({ length: plan.periods }).map((_, idx) => {
-                    const cls = idx < plan.paidPeriods - 1 ? 'paid' : (idx === plan.paidPeriods - 1 ? 'current' : '');
-                    return `<span class="inst-tick ${cls}"></span>`;
-                  }).join('')}
-                </div>
-                <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--ink-2);flex-wrap:wrap;gap:6px">
-                  <span>当前第 ${plan.paidPeriods}/${plan.periods} 期 · 剩 ${remain} 期</span>
-                  <div style="display:flex;gap:6px">
-                    <button class="budget-link" data-action="advance-installment" data-inst-id="${plan.id}">记下期</button>
-                    <button class="budget-link" data-action="edit-installment" data-inst-id="${plan.id}">修改</button>
-                    <button class="budget-link" data-action="settle-installment" data-inst-id="${plan.id}">结清</button>
-                    <button class="budget-link" style="color:var(--danger)" data-action="delete-installment" data-inst-id="${plan.id}">删除</button>
-                  </div>
-                </div>
+        <div class="gantt-axis">
+          ${waterfall.map((w, idx) => `<span class="${idx === 0 ? 'cur' : ''}">${w.label}</span>`).join('')}
+        </div>
+
+        ${active.map((plan) => {
+          const remain = plan.periods - plan.paidPeriods;
+          const spanCols = Math.min(6, 1 + remain);
+          const freeCols = 6 - spanCols;
+          const payoffLabel = computePayoffDateLabel(remain);
+          const endMonthLabel = waterfall[spanCols - 1]?.label || payoffLabel;
+          return `
+            <div class="gantt-item">
+              <div class="gantt-item-head">
+                <span class="gantt-item-name">${escapeHTML(plan.title)} <span class="mono" style="font-size:11px;color:var(--ink-3)">${plan.paidPeriods}/${plan.periods}期</span></span>
+                <span class="gantt-item-amt">¥${formatMoney(plan.monthlyAmount)}</span>
               </div>
-            `;
+              <div class="gantt-track">
+                <div class="gantt-bar ${freeCols > 0 ? 'ending' : ''}" style="grid-column:span ${spanCols}">
+                  <span>${freeCols > 0 ? `剩${remain}期` : `当前第${plan.paidPeriods}期`}</span>
+                  <span>${freeCols > 0 ? `${endMonthLabel}结清 ✓` : `至 ${payoffLabel} →`}</span>
+                </div>
+                ${freeCols > 0 ? `
+                  <div class="gantt-free" style="grid-column:span ${freeCols}">
+                    ${freeCols >= 2 ? `释放 +¥${Math.round(plan.monthlyAmount)}/月` : `+¥${Math.round(plan.monthlyAmount)}`}
+                  </div>
+                ` : ''}
+              </div>
+            </div>
+          `;
+        }).join('')}
+
+        <div class="gantt-totals">
+          ${waterfall.map((w, idx) => {
+            const cls = idx === 0 ? 'cur' : (idx === firstDropIdx ? 'drop' : '');
+            return `<span class="${cls}">${w.total > 0 ? '¥' + Math.round(w.total) : '¥0'}</span>`;
           }).join('')}
         </div>
-      ` : `
-        <p class="card-sub" style="margin-top:14px">目前没有进行中的信用卡分期。记账时选择「分期」，即可自动拆月并预览未来 6 个月账单。</p>
-      `}
+      </section>
 
-      ${completed.length > 0 ? `
-        <div style="margin-top:16px;padding-top:12px;border-top:0.5px dashed var(--line-dashed);display:flex;flex-direction:column;gap:8px">
-          <div style="font-size:12px;color:var(--ink-3)">已结清分期（${completed.length}）</div>
+      <!-- Individual Installment Control Cards -->
+      <div style="display:flex;flex-direction:column;gap:10px">
+        ${active.map((plan) => {
+          const remain = plan.periods - plan.paidPeriods;
+          const remainAmt = Math.round(remain * plan.monthlyAmount * 100) / 100;
+          const prevPct = ((plan.paidPeriods - 1) / plan.periods) * 100;
+          const curPct = (1 / plan.periods) * 100;
+          const payoffLabel = computePayoffDateLabel(remain);
+          const card = state.cards.find((c) => c.id === plan.cardId);
+
+          return `
+            <article class="inst-detail-card">
+              <div class="tx-card-top">
+                <div class="tx-title">${escapeHTML(plan.title)}</div>
+                <div style="text-align:right;flex-shrink:0">
+                  <div class="mono" style="font-size:16.5px;font-weight:600;color:var(--accent)">¥${formatMoney(plan.monthlyAmount)}</div>
+                  <div style="font-size:10.5px;color:var(--ink-3)">每期月供</div>
+                </div>
+              </div>
+
+              <div class="inst-bar-bg">
+                ${prevPct > 0 ? `<div class="inst-bar-paid" style="width:${prevPct.toFixed(1)}%"></div>` : ''}
+                <div class="inst-bar-cur" style="width:${curPct.toFixed(1)}%"></div>
+              </div>
+
+              <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--ink-2);flex-wrap:wrap;gap:6px">
+                <span>第 <strong class="mono">${plan.paidPeriods}/${plan.periods}</strong> 期${card ? ' · ' + escapeHTML(card.name) : ''}</span>
+                <span class="mono">剩 ${remain} 期 · ¥${formatMoney(remainAmt)} · ${payoffLabel} 还清</span>
+              </div>
+
+              <div class="inst-actions-row">
+                <button class="budget-link primary" data-action="advance-installment" data-inst-id="${plan.id}">记入第 ${plan.paidPeriods + 1} 期</button>
+                <div style="display:flex;gap:6px">
+                  <button class="budget-link" data-action="edit-installment" data-inst-id="${plan.id}">修改</button>
+                  <button class="budget-link" data-action="settle-installment" data-inst-id="${plan.id}">结清</button>
+                  <button class="budget-link" style="color:var(--danger)" data-action="delete-installment" data-inst-id="${plan.id}">删除</button>
+                </div>
+              </div>
+            </article>
+          `;
+        }).join('')}
+      </div>
+    ` : ''}
+
+    ${completed.length > 0 ? `
+      <section class="card" style="padding:16px 18px">
+        <div style="font-size:12.5px;color:var(--ink-3);margin-bottom:10px">已结清分期（${completed.length}）</div>
+        <div style="display:flex;flex-direction:column;gap:8px">
           ${completed.map((plan) => `
-            <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:11px;background:var(--bg-canvas);opacity:0.75">
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:12px;background:var(--bg-surface-2);opacity:0.78">
               <div>
                 <div style="font-size:13.5px;text-decoration:line-through">${escapeHTML(plan.title)}</div>
-                <div class="mono" style="font-size:11px;color:var(--positive)">已还完 ${plan.periods}/${plan.periods} 期 · ¥${formatMoney(plan.monthlyAmount)}/月</div>
+                <div class="mono" style="font-size:11px;color:var(--positive);margin-top:2px">已还完 ${plan.periods}/${plan.periods} 期 · ¥${formatMoney(plan.monthlyAmount)}/月</div>
               </div>
               <button class="budget-link" data-action="delete-installment" data-inst-id="${plan.id}">移除</button>
             </div>
           `).join('')}
         </div>
-      ` : ''}
-    </section>
+      </section>
+    ` : ''}
 
-    <!-- Credit Card Wallet & Grace Period -->
+    <!-- Credit Card Wallet & Metallic Grace Period Radar -->
     <section class="card">
       <div style="display:flex;justify-content:space-between;align-items:center">
         <div>
           <h3 class="card-title">我的信用卡</h3>
-          <div class="card-sub">填入账单日与还款日，自动算免息期</div>
+          <div class="card-sub">填入账单日与还款日，自动算今日免息期</div>
         </div>
         <button class="budget-link" data-action="open-add-card">+ 添加卡片</button>
       </div>
 
       ${best ? `
-        <div class="grace-pill-card" style="margin-top:14px">
+        <div class="grace-card">
           <div>
-            <div style="font-size:11.5px;opacity:0.7">今日刷这张免息期最长</div>
-            <div class="serif" style="font-size:17px;font-weight:600;margin-top:3px">${escapeHTML(best.card.name)}</div>
-            <div style="font-size:11.5px;opacity:0.7;margin-top:2px">账单日 ${best.card.billingDay} 日 · 预计 ${best.dueLabel} 还款</div>
+            <div style="font-size:10.5px;letter-spacing:0.1em;color:var(--accent);font-weight:600">TODAY'S BEST · 今日刷卡推荐</div>
+            <div style="font-size:16px;font-weight:600;margin-top:4px">${escapeHTML(best.card.name)} <span class="mono" style="font-size:12px;opacity:0.65">${escapeHTML(best.card.last4)}</span></div>
+            <div style="font-size:11.5px;color:var(--hero-muted);margin-top:3px">账单日每月 ${best.card.billingDay} 日 · 预计 ${best.dueLabel} 还款</div>
           </div>
-          <div style="text-align:right">
+          <div style="text-align:right;flex-shrink:0">
             <div class="mono" style="font-size:30px;font-weight:700;color:var(--accent);line-height:1">${best.graceDays}</div>
-            <div style="font-size:11px;opacity:0.7">天免息</div>
+            <div style="font-size:10.5px;color:var(--hero-muted);margin-top:3px">天免息期</div>
           </div>
         </div>
       ` : ''}
@@ -504,7 +597,7 @@ export function renderCreditView(state) {
       ${graceList.length > 0 ? `
         <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">
           ${graceList.map((info) => `
-            <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-radius:12px;background:var(--bg-canvas)">
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-radius:13px;background:var(--bg-surface-2)">
               <div>
                 <div style="font-weight:600;font-size:14px">${escapeHTML(info.card.name)} <span class="mono" style="font-size:11.5px;color:var(--ink-3)">**** ${escapeHTML(info.card.last4)}</span></div>
                 <div style="font-size:12px;color:var(--ink-3);margin-top:2px">账单日 ${info.card.billingDay}日 · 还款日 ${info.card.dueDay}日 · ${info.graceDays}天免息</div>
@@ -519,7 +612,7 @@ export function renderCreditView(state) {
 }
 
 /* ==========================================================================
-   SPACIOUS BRAUN KEYPAD SHEET (Progressive Disclosure — Zero Clutter!)
+   SPACIOUS KEYPAD SHEET (Zero Coupon Clutter!)
    ========================================================================== */
 export function renderKeypadSheet(state, draft) {
   const isIncome = draft.type === 'income';
@@ -545,18 +638,17 @@ export function renderKeypadSheet(state, draft) {
 
   return `
     <div class="pad-wrap">
-      <!-- Clean LCD Display -->
       <div class="pad-display">
         <div class="pad-display-top">
           <div class="seg-switch">
-            <button class="${draft.type === 'expense' ? 'active' : ''}" data-action="draft-type" data-type="expense">支出</button>
-            <button class="${draft.type === 'income' ? 'active' : ''}" data-action="draft-type" data-type="income">收入</button>
+            <button class="${!isIncome ? 'active' : ''}" data-action="draft-type" data-type="expense">支出</button>
+            <button class="${isIncome ? 'active' : ''}" data-action="draft-type" data-type="income">收入</button>
           </div>
           <span class="pad-hint" id="pad-hint-label">${escapeHTML(draft.exprDisplay || (isInst ? (isMonthlyInput ? `填每期月供 · 第${draft.currentPeriod}/${draft.periods}期 · 总¥${formatMoney(instTotalNum)}` : `填商品总价 · 第${draft.currentPeriod}/${draft.periods}期 · 月供¥${instMonthly}`) : '支持算式如 42-10'))}</span>
         </div>
 
         <div class="pad-amount-row">
-          <span class="pad-yen">${draft.type === 'income' ? '+' : '¥'}</span>
+          <span class="pad-yen">${isIncome ? '+' : '¥'}</span>
           <span class="pad-val">${escapeHTML(draft.expr || '0')}</span>
         </div>
 
@@ -574,10 +666,9 @@ export function renderKeypadSheet(state, draft) {
         </div>
       </div>
 
-      <!-- Category Picker (Only opens when user taps the category chip) -->
       ${draft.showCatPicker ? `
         <div class="cat-picker-grid">
-          ${CATEGORY_LIST.filter((c) => draft.type === 'income' ? c.id === 'income' : c.id !== 'income').map((c) => `
+          ${CATEGORY_LIST.filter((c) => isIncome ? c.id === 'income' : c.id !== 'income').map((c) => `
             <button class="cat-opt ${draft.category === c.id ? 'active' : ''}" data-action="draft-category" data-category="${c.id}">
               ${c.symbol} ${c.name}
             </button>
@@ -585,7 +676,6 @@ export function renderKeypadSheet(state, draft) {
         </div>
       ` : ''}
 
-      <!-- Payment Channels (Income hides delivery & installment rails) -->
       <div class="channel-grid">
         ${visibleChannels.map((ch) => `
           <button class="channel-pill ${draft.channel === ch.id ? 'active' : ''}" data-action="draft-channel" data-channel="${ch.id}">
@@ -595,20 +685,15 @@ export function renderKeypadSheet(state, draft) {
         `).join('')}
       </div>
 
-      <!-- Progressive Disclosure: Only appears when relevant! -->
       ${isDelivery ? `
         <div class="extra-box">
           <div class="extra-row">
-            <span class="extra-label">实际扣款</span>
+            <span class="extra-label">实际扣款方式</span>
             <div class="reel-group">
               ${SUB_PAY_RAILS.map((r) => `
                 <button class="reel-btn ${draft.subPay === r.id ? 'active' : ''}" data-action="draft-subpay" data-subpay="${r.id}">${r.label}</button>
               `).join('')}
             </div>
-          </div>
-          <div class="extra-row">
-            <span class="extra-label">神券 / 红包省了（元）</span>
-            <input class="coupon-inline" id="draft-coupon-input" type="number" inputmode="decimal" min="0" step="0.1" value="${draft.couponSaved || ''}" placeholder="0" />
           </div>
         </div>
       ` : ''}
@@ -665,7 +750,6 @@ export function renderKeypadSheet(state, draft) {
         </div>
       ` : ''}
 
-      <!-- Spacious Braun Keypad -->
       <div class="braun-keypad">
         <button class="b-key" data-key="7">7</button>
         <button class="b-key" data-key="8">8</button>
@@ -691,7 +775,7 @@ export function renderKeypadSheet(state, draft) {
 }
 
 /* ==========================================================================
-   THERMAL RECEIPT INSPECTOR MODAL
+   RECEIPT INSPECTOR MODAL (Zero Coupon Clutter)
    ========================================================================== */
 export function renderReceiptModal(tx, cards) {
   if (!tx) return '';
@@ -701,12 +785,13 @@ export function renderReceiptModal(tx, cards) {
   const sub = SUB_PAY_RAILS.find((r) => r.id === tx.subPay);
   const dt = new Date(tx.date);
   const serial = `NO. VL-${dt.getFullYear()}${String(dt.getMonth() + 1).padStart(2, '0')}${String(dt.getDate()).padStart(2, '0')}-${tx.id.slice(-4).toUpperCase()}`;
+  const displayTitle = tx.installmentMeta ? stripPeriodSuffix(tx.merchant) : tx.merchant;
 
   return `
     <div class="thermal-ticket">
       <div class="ticket-head">
         <div class="ticket-serial">${serial}</div>
-        <div class="ticket-merchant">${escapeHTML(tx.merchant)}</div>
+        <div class="ticket-merchant">${escapeHTML(displayTitle)}</div>
         <div class="ticket-amount-big">${tx.type === 'income' ? '+' : '¥'}${formatMoney(tx.amount)}</div>
         <div class="ticket-stamp">${ch.name}</div>
       </div>
@@ -715,8 +800,7 @@ export function renderReceiptModal(tx, cards) {
         <div class="ticket-kv"><span class="k">支付方式</span><span class="v">${ch.name}${sub ? ' · ' + sub.label : ''}${card ? ' · ' + escapeHTML(card.name) : ''}</span></div>
         <div class="ticket-kv"><span class="k">分类</span><span class="v">${cat.symbol} ${cat.name}</span></div>
         <div class="ticket-kv"><span class="k">时间</span><span class="v mono">${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}</span></div>
-        ${tx.couponSaved > 0 ? `<div class="ticket-kv"><span class="k">优惠省下</span><span class="v mono" style="color:var(--positive)">-¥${formatMoney(tx.couponSaved)}</span></div>` : ''}
-        ${tx.installmentMeta ? `<div class="ticket-kv"><span class="k">分期进度</span><span class="v mono">第 ${tx.installmentMeta.current}/${tx.installmentMeta.total} 期 (总价 ¥${formatMoney(tx.installmentMeta.totalAmount)})</span></div>` : ''}
+        ${tx.installmentMeta ? `<div class="ticket-kv"><span class="k">分期进度</span><span class="v mono">第 ${tx.installmentMeta.current}/${tx.installmentMeta.total} 期 · 总计 ¥${formatMoney(tx.installmentMeta.totalAmount)}</span></div>` : ''}
       </div>
 
       <div class="ticket-actions">
@@ -729,62 +813,33 @@ export function renderReceiptModal(tx, cards) {
 }
 
 /* ==========================================================================
-   SETTINGS DRAWER (All Secondary Features Cleanly Tucked Away)
+   SETTINGS DRAWER
    ========================================================================== */
 export function renderSettingsModal(state) {
   const baseUrl = `${window.location.origin}${window.location.pathname}`;
   const shortcutUrl = `${baseUrl}?quick=1&autosave=0&text=[OCR文本]`;
 
   return `
-    <!-- 0. Version & Instant PWA Refresh -->
     <div class="settings-group">
       <div class="settings-group-title">版本与更新</div>
       <div class="settings-card">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
-          <div>
-            <div style="font-size:14px;font-weight:600">素笺 VELLUM <span class="mono" style="color:var(--accent)">${APP_VERSION}</span></div>
-            <div style="font-size:12px;color:var(--ink-3);margin-top:2px">清除离线缓存并拉取最新代码（不会清除本地账单）</div>
-          </div>
+        <div>
+          <div style="font-size:14px;font-weight:600">素笺 VELLUM <span class="mono" style="color:var(--accent)">${APP_VERSION}</span></div>
+          <div style="font-size:12px;color:var(--ink-3);margin-top:2px">清除离线缓存并拉取最新代码（不会清除本地账单）</div>
         </div>
         <button class="btn-flat ink" data-action="force-refresh">立即刷新到最新版本</button>
       </div>
     </div>
 
-    <!-- 1. iPhone Shortcuts Frictionless Setup -->
     <div class="settings-group">
-      <div class="settings-group-title">iPhone / iPad 轻点背面无感记账</div>
-      <div class="settings-card">
-        <ol style="margin:0;padding-left:18px;font-size:13px;line-height:1.75;color:var(--ink-2)">
-          <li>在 Safari 点击分享 → <strong>添加到主屏幕</strong>。</li>
-          <li>打开苹果「快捷指令」新建指令：<strong>截屏</strong> → <strong>从图像提取文本</strong> → <strong>URL 编码</strong> → <strong>打开 URL</strong>（粘贴下方链接，把末尾替换为编码后的文本）。</li>
-          <li>在「设置 → 辅助功能 → 触控 → 轻点背面」绑定该指令，以后付完款敲两下手机背面即可记账。</li>
-        </ol>
-        <div class="code-box">${escapeHTML(shortcutUrl)}</div>
-        <button class="btn-flat ink" data-action="copy-text" data-copy="${escapeHTML(shortcutUrl)}">复制快捷指令链接</button>
-      </div>
-    </div>
-
-    <!-- 2. Local Alipay / WeChat CSV Import -->
-    <div class="settings-group">
-      <div class="settings-group-title">导入支付宝 / 微信支付账单</div>
-      <div class="settings-card">
-        <div style="font-size:12.5px;color:var(--ink-2);line-height:1.6">
-          100% 在你的设备本地离线解析，不上传任何服务器，自动识别美团外卖、淘宝闪购并去重。
-        </div>
-        <label class="btn-flat" style="cursor:pointer">
-          选择支付宝 / 微信 CSV 账单文件
-          <input type="file" id="csv-file-input" accept=".csv,text/csv" style="display:none" />
-        </label>
-      </div>
-    </div>
-
-    <!-- 3. Appearance & Tactile Sound -->
-    <div class="settings-group">
-      <div class="settings-group-title">材质主题与手感</div>
+      <div class="settings-group-title">高定配色与手感</div>
       <div class="settings-card">
         <div class="theme-trio">
           ${EDITIONS.map((ed) => `
-            <button class="theme-opt ${state.theme === ed.id ? 'active' : ''}" data-action="set-theme" data-theme="${ed.id}">${ed.name}</button>
+            <button class="theme-opt ${state.theme === ed.id ? 'active' : ''}" data-action="set-theme" data-theme="${ed.id}">
+              <span class="theme-swatch" style="background:${ed.swatch}"></span>
+              <span>${ed.name}</span>
+            </button>
           `).join('')}
         </div>
         <div style="display:flex;justify-content:space-between;align-items:center">
@@ -798,7 +853,32 @@ export function renderSettingsModal(state) {
       </div>
     </div>
 
-    <!-- 4. Local Backup & Reset -->
+    <div class="settings-group">
+      <div class="settings-group-title">iPhone / iPad 轻点背面无感记账</div>
+      <div class="settings-card">
+        <ol style="margin:0;padding-left:18px;font-size:13px;line-height:1.75;color:var(--ink-2)">
+          <li>在 Safari 点击分享 → <strong>添加到主屏幕</strong>。</li>
+          <li>打开苹果「快捷指令」新建指令：<strong>截屏</strong> → <strong>从图像提取文本</strong> → <strong>URL 编码</strong> → <strong>打开 URL</strong>（粘贴下方链接，把末尾替换为编码后的文本）。</li>
+          <li>在「设置 → 辅助功能 → 触控 → 轻点背面」绑定该指令即可。</li>
+        </ol>
+        <div class="code-box">${escapeHTML(shortcutUrl)}</div>
+        <button class="btn-flat ink" data-action="copy-text" data-copy="${escapeHTML(shortcutUrl)}">复制快捷指令链接</button>
+      </div>
+    </div>
+
+    <div class="settings-group">
+      <div class="settings-group-title">导入支付宝 / 微信支付账单</div>
+      <div class="settings-card">
+        <div style="font-size:12.5px;color:var(--ink-2);line-height:1.6">
+          100% 在你的设备本地离线解析，不上传任何服务器，自动识别美团外卖、淘宝闪购并去重。
+        </div>
+        <label class="btn-flat" style="cursor:pointer">
+          选择支付宝 / 微信 CSV 账单文件
+          <input type="file" id="csv-file-input" accept=".csv,text/csv" style="display:none" />
+        </label>
+      </div>
+    </div>
+
     <div class="settings-group">
       <div class="settings-group-title">本地数据备份</div>
       <div class="settings-card">
@@ -813,9 +893,8 @@ export function renderSettingsModal(state) {
       </div>
     </div>
 
-    <!-- 5. Design Story -->
     <div class="settings-group" style="margin-bottom:4px">
-      <div class="settings-group-title">关于素笺 · 设计理念</div>
+      <div class="settings-group-title">关于素笺</div>
       <div class="settings-card">
         ${DESIGN_STORY_CHAPTERS.map((ch) => `
           <div>

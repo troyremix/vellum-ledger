@@ -18,7 +18,15 @@ class LedgerStore {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.transactions)) {
-          return { ...createCleanState(), ...parsed };
+          const validThemes = ['obsidian', 'alabaster', 'celadon'];
+          let nextTheme = parsed.theme;
+          // Smoothly upgrade legacy v2 theme defaults to v3 Obsidian Champagne once
+          if ((parsed.version || 2) < 3 || !validThemes.includes(nextTheme)) {
+            nextTheme = nextTheme === 'braun' ? 'alabaster' : 'obsidian';
+          }
+          const upgraded = { ...createCleanState(), ...parsed, version: 3, theme: nextTheme };
+          if (parsed.version !== 3) this.persist(upgraded);
+          return upgraded;
         }
       }
       // Migrate real user data from v1 ONLY if it was not demo data

@@ -138,9 +138,6 @@ export async function exportReceiptPoster(tx, cards = []) {
     ['生活分类', `${cat.symbol} ${cat.name}`],
     ['记录时刻', `${dt.getFullYear()}.${String(dt.getMonth() + 1).padStart(2, '0')}.${String(dt.getDate()).padStart(2, '0')} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`]
   ];
-  if (tx.couponSaved > 0) {
-    rows.push(['神券/补贴省下', `- ¥${tx.couponSaved.toFixed(2)}`]);
-  }
   if (tx.installmentMeta) {
     rows.push(['分期总价', `¥${tx.installmentMeta.totalAmount.toFixed(2)} (${tx.installmentMeta.total}期)`]);
   }
@@ -236,12 +233,12 @@ export async function exportMonthlyPoster(summary, year, month) {
   ctx.font = '700 38px ui-monospace, Menlo, monospace';
   ctx.fillText(`¥${summary.expense.toFixed(2)}`, 50, 224);
 
-  ctx.fillStyle = '#15803D';
+  ctx.fillStyle = '#8C867A';
   ctx.font = '500 12.5px -apple-system, "PingFang SC", sans-serif';
   const budgetNote = summary.budget > 0
     ? `剩余安全预算 ¥${summary.safeRemaining.toFixed(0)}`
     : (summary.income > 0 ? `本月收入 +¥${summary.income.toFixed(2)}` : `共记录 ${summary.txs.length} 笔流动`);
-  ctx.fillText(`神券与闪购累计省下 ¥${summary.couponSaved.toFixed(2)}  ·  ${budgetNote}`, 50, 252);
+  ctx.fillText(budgetNote, 50, 252);
 
   // Channel Spectrum
   ctx.fillStyle = '#8C867A';

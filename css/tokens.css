@@ -1,208 +1,197 @@
 /* ==========================================================================
-   VELLUM · 素笺 — Design System Tokens
-   Three Master Editions: Washi Paper / Obsidian Ink / Braun Atelier
+   VELLUM · 素笺 v3.0 — Quiet-Luxury Color System
+   Edition I  (Default): 黑曜鎏金 · Obsidian Champagne (Leica × Apple Titanium)
+   Edition II (Light):   温润羊皮 · Alabaster Silk (Loro Piana × Aesop Paper)
+   Edition III (Slate):  松烟青瓷 · Celadon Ink (Kyoto Slate × Pale Gold)
    ========================================================================== */
 
 :root {
-  /* Typography */
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Inter", "Helvetica Neue", sans-serif;
   --font-serif: "Songti SC", "STSong", "Noto Serif SC", "New York", Georgia, serif;
   --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
 
-  /* Radii — Swiss precision meets hardware chamfer */
-  --r-xs: 6px;
-  --r-sm: 10px;
-  --r-md: 16px;
-  --r-lg: 22px;
-  --r-xl: 28px;
+  --r-sm: 12px;
+  --r-md: 18px;
+  --r-lg: 24px;
   --r-pill: 9999px;
 
-  /* Motion — Physical Spring Curves */
-  --ease-spring: cubic-bezier(0.22, 1.18, 0.36, 1);
+  --ease-spring: cubic-bezier(0.22, 1.16, 0.36, 1);
   --ease-snappy: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-tactile: cubic-bezier(0.32, 0.72, 0, 1);
 
-  /* Safe Areas (iPhone Dynamic Island & Home Indicator) */
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
-  --safe-left: env(safe-area-inset-left, 0px);
-  --safe-right: env(safe-area-inset-right, 0px);
 
-  /* Payment Channel Signature Pigments (refined, editorial-calibrated) */
-  --ch-wechat: #07B85B;
-  --ch-wechat-soft: rgba(7, 184, 91, 0.11);
-  --ch-alipay: #1677FF;
-  --ch-alipay-soft: rgba(22, 119, 255, 0.11);
-  --ch-credit: #5348E0;
-  --ch-credit-soft: rgba(83, 72, 224, 0.11);
-  --ch-meituan: #E59700;
-  --ch-meituan-soft: rgba(229, 151, 0, 0.13);
-  --ch-taobao: #F24E1E;
-  --ch-taobao-soft: rgba(242, 78, 30, 0.12);
-  --ch-installment: #D94814;
-  --ch-installment-soft: rgba(217, 72, 20, 0.12);
-  --ch-other: #6B7280;
-  --ch-other-soft: rgba(107, 114, 128, 0.11);
-
-  /* Layout metrics */
-  --rail-w: 76px;
-  --workbench-w: 404px;
-  --dock-h: 68px;
+  /* Refined Mineral Channel Pigments (Harmonized, Never Garish) */
+  --ch-wechat: #5BB98B;
+  --ch-alipay: #5B9BD5;
+  --ch-credit: #9388D9;
+  --ch-meituan: #DDA44B;
+  --ch-taobao: #D9785F;
+  --ch-installment: #D4A36A;
 }
 
 /* --------------------------------------------------------------------------
-   Edition I: 和纸 · Washi Paper (Default Daylight Editorial)
+   Edition I (Default): 黑曜鎏金 · Obsidian Champagne
    -------------------------------------------------------------------------- */
 :root,
-[data-theme="washi"] {
-  --bg-canvas: #F4F1EA;
-  --bg-surface: #FCFBF8;
-  --bg-surface-2: #EFECE3;
+[data-theme="obsidian"] {
+  --bg-canvas: #0A0B0E;
+  --bg-canvas-glow: radial-gradient(120% 45% at 50% 0%, #171820 0%, #0A0B0E 60%);
+  --bg-surface: #14151B;
+  --bg-surface-2: #1C1E26;
+  --bg-elevated: #191B22;
+  --bg-glass: rgba(15, 16, 21, 0.78);
+  --bg-glass-strong: rgba(20, 22, 29, 0.92);
+  --bg-receipt: #171920;
+
+  /* Scheme A Sculpted Hero Surface */
+  --hero-bg: linear-gradient(155deg, #1E2029 0%, #13141A 100%);
+  --hero-ink: #F4EFE6;
+  --hero-muted: #989389;
+  --hero-border: rgba(232, 218, 196, 0.12);
+  --hero-track: rgba(255, 255, 255, 0.09);
+
+  --ink-1: #F3EFE7;
+  --ink-2: #9B968D;
+  --ink-3: #63605A;
+  --ink-inverse: #12110E;
+
+  --line-hairline: rgba(236, 225, 206, 0.085);
+  --line-strong: rgba(236, 225, 206, 0.15);
+  --line-dashed: rgba(236, 225, 206, 0.14);
+
+  /* Champagne Bronze Gold Focal Accent */
+  --accent: #D4A36A;
+  --accent-hover: #E1B37D;
+  --accent-soft: rgba(212, 163, 106, 0.14);
+  --accent-ink: #14110B;
+
+  --positive: #6BBF9B;
+  --positive-soft: rgba(107, 191, 155, 0.14);
+  --danger: #D96B6B;
+  --danger-soft: rgba(217, 107, 107, 0.14);
+
+  /* Sculpted Metallic Keypad */
+  --key-bg: #1E2028;
+  --key-bg-alt: #262933;
+  --key-ink: #F3EFE7;
+  --key-border: rgba(236, 225, 206, 0.08);
+  --key-shadow: 0 2px 0 rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 248, 236, 0.06);
+  --key-shadow-active: inset 0 2px 4px rgba(0, 0, 0, 0.55);
+
+  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.24);
+  --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.38);
+  --shadow-lg: 0 22px 54px rgba(0, 0, 0, 0.62);
+  --glass-specular: inset 0 0.5px 0 rgba(255, 245, 230, 0.1);
+  --grain-opacity: 0.025;
+}
+
+/* --------------------------------------------------------------------------
+   Edition II (Daylight Luxury): 温润羊皮 · Alabaster Silk
+   -------------------------------------------------------------------------- */
+[data-theme="alabaster"] {
+  --bg-canvas: #F0EDE6;
+  --bg-canvas-glow: linear-gradient(180deg, #EEEAE1 0%, #F3F0EA 100%);
+  --bg-surface: #FAF9F6;
+  --bg-surface-2: #E8E4DA;
   --bg-elevated: #FFFFFF;
-  --bg-glass: rgba(252, 251, 248, 0.78);
-  --bg-glass-strong: rgba(252, 251, 248, 0.9);
-  --bg-receipt: #FFFEFB;
+  --bg-glass: rgba(246, 244, 238, 0.8);
+  --bg-glass-strong: rgba(252, 251, 248, 0.94);
+  --bg-receipt: #FFFEFC;
+
+  /* Signature Dark Espresso Velvet Hero Card Floating on Alabaster Paper */
+  --hero-bg: linear-gradient(155deg, #211F1C 0%, #151412 100%);
+  --hero-ink: #F5F1E8;
+  --hero-muted: #A49D91;
+  --hero-border: rgba(212, 163, 106, 0.18);
+  --hero-track: rgba(255, 255, 255, 0.12);
 
   --ink-1: #181715;
-  --ink-2: #5E5A52;
+  --ink-2: #625D54;
   --ink-3: #969084;
-  --ink-inverse: #FAF8F4;
+  --ink-inverse: #FAF8F3;
 
-  --line-hairline: rgba(24, 23, 21, 0.085);
-  --line-strong: rgba(24, 23, 21, 0.16);
-  --line-dashed: rgba(24, 23, 21, 0.16);
+  --line-hairline: rgba(24, 23, 21, 0.075);
+  --line-strong: rgba(24, 23, 21, 0.14);
+  --line-dashed: rgba(24, 23, 21, 0.14);
 
-  /* Braun / Dieter Rams Focal Accent */
-  --accent: #E54D1A;
-  --accent-hover: #CC4112;
-  --accent-soft: rgba(229, 77, 26, 0.11);
+  --accent: #B87B3E;
+  --accent-hover: #A36A31;
+  --accent-soft: rgba(184, 123, 62, 0.12);
   --accent-ink: #FFFFFF;
 
-  --positive: #15803D;
-  --positive-soft: rgba(21, 128, 61, 0.1);
-  --warning: #C27803;
-  --warning-soft: rgba(194, 120, 3, 0.12);
-  --danger: #C82828;
-  --danger-soft: rgba(200, 40, 40, 0.1);
+  --positive: #2D7A5B;
+  --positive-soft: rgba(45, 122, 91, 0.11);
+  --danger: #B84242;
+  --danger-soft: rgba(184, 66, 66, 0.1);
 
-  /* Hardware Keypad Materiality */
-  --key-bg: #FAF8F3;
-  --key-bg-alt: #EAE6DC;
-  --key-border: rgba(24, 23, 21, 0.1);
-  --key-shadow: 0 2px 0 rgba(24, 23, 21, 0.09), 0 4px 10px rgba(24, 23, 21, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --key-shadow-active: 0 0 0 rgba(24, 23, 21, 0.1), inset 0 1.5px 3px rgba(24, 23, 21, 0.12);
+  --key-bg: #F6F4EE;
+  --key-bg-alt: #E9E5DB;
+  --key-ink: #181715;
+  --key-border: rgba(24, 23, 21, 0.09);
+  --key-shadow: 0 2px 0 rgba(24, 23, 21, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --key-shadow-active: inset 0 1.5px 3px rgba(24, 23, 21, 0.12);
 
-  /* Glass & Elevation Shadows */
-  --shadow-sm: 0 1px 2px rgba(24, 23, 21, 0.04), 0 2px 8px rgba(24, 23, 21, 0.03);
-  --shadow-md: 0 6px 24px rgba(24, 23, 21, 0.07), 0 1px 3px rgba(24, 23, 21, 0.04);
-  --shadow-lg: 0 18px 48px rgba(24, 23, 21, 0.12), 0 2px 8px rgba(24, 23, 21, 0.05);
-  --shadow-receipt: 0 14px 36px rgba(24, 23, 21, 0.11), 0 2px 6px rgba(24, 23, 21, 0.05);
-  --glass-specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.85);
-
-  --grain-opacity: 0.038;
-  --receipt-tooth: #F4F1EA;
+  --shadow-sm: 0 1px 3px rgba(24, 23, 21, 0.04), 0 4px 14px rgba(24, 23, 21, 0.03);
+  --shadow-md: 0 8px 24px rgba(24, 23, 21, 0.08);
+  --shadow-lg: 0 18px 46px rgba(24, 23, 21, 0.14);
+  --glass-specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.9);
+  --grain-opacity: 0.032;
 }
 
 /* --------------------------------------------------------------------------
-   Edition II: 墨钛 · Obsidian Ink (OLED Titanium Night Craft)
+   Edition III (Kyoto Slate): 松烟青瓷 · Celadon Ink
    -------------------------------------------------------------------------- */
-[data-theme="obsidian"] {
-  --bg-canvas: #0B0C0E;
-  --bg-surface: #141619;
-  --bg-surface-2: #1D2025;
-  --bg-elevated: #22262C;
-  --bg-glass: rgba(20, 22, 25, 0.78);
-  --bg-glass-strong: rgba(22, 24, 28, 0.92);
-  --bg-receipt: #181A1F;
+[data-theme="celadon"] {
+  --bg-canvas: #0C1211;
+  --bg-canvas-glow: radial-gradient(120% 45% at 50% 0%, #152220 0%, #0C1211 60%);
+  --bg-surface: #131B19;
+  --bg-surface-2: #1B2623;
+  --bg-elevated: #17211F;
+  --bg-glass: rgba(13, 20, 19, 0.8);
+  --bg-glass-strong: rgba(19, 27, 25, 0.93);
+  --bg-receipt: #161F1D;
 
-  --ink-1: #F2EFE9;
-  --ink-2: #A4A096;
-  --ink-3: #6C6962;
-  --ink-inverse: #111214;
+  --hero-bg: linear-gradient(155deg, #1B2A27 0%, #111A18 100%);
+  --hero-ink: #EEF2EE;
+  --hero-muted: #8B9B96;
+  --hero-border: rgba(204, 178, 128, 0.15);
+  --hero-track: rgba(255, 255, 255, 0.09);
 
-  --line-hairline: rgba(242, 239, 233, 0.085);
-  --line-strong: rgba(242, 239, 233, 0.16);
-  --line-dashed: rgba(242, 239, 233, 0.18);
+  --ink-1: #EEF2EE;
+  --ink-2: #92A19C;
+  --ink-3: #5D6D68;
+  --ink-inverse: #0D1412;
 
-  --accent: #FF622D;
-  --accent-hover: #FF784A;
-  --accent-soft: rgba(255, 98, 45, 0.16);
-  --accent-ink: #0E0E0E;
+  --line-hairline: rgba(215, 232, 224, 0.085);
+  --line-strong: rgba(215, 232, 224, 0.16);
+  --line-dashed: rgba(215, 232, 224, 0.14);
 
-  --positive: #34D399;
-  --positive-soft: rgba(52, 211, 153, 0.14);
-  --warning: #FBBF24;
-  --warning-soft: rgba(251, 191, 36, 0.14);
-  --danger: #F87171;
-  --danger-soft: rgba(248, 113, 113, 0.14);
+  --accent: #CCB280;
+  --accent-hover: #DBC496;
+  --accent-soft: rgba(204, 178, 128, 0.14);
+  --accent-ink: #111815;
 
-  --key-bg: #1C1F24;
-  --key-bg-alt: #262A31;
-  --key-border: rgba(255, 255, 255, 0.07);
-  --key-shadow: 0 2px 0 rgba(0, 0, 0, 0.55), 0 4px 12px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.07);
-  --key-shadow-active: 0 0 0 rgba(0, 0, 0, 0.4), inset 0 2px 4px rgba(0, 0, 0, 0.5);
+  --positive: #74C7A3;
+  --positive-soft: rgba(116, 199, 163, 0.14);
+  --danger: #DA7373;
+  --danger-soft: rgba(218, 115, 115, 0.14);
 
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.42);
-  --shadow-lg: 0 24px 56px rgba(0, 0, 0, 0.62);
-  --shadow-receipt: 0 20px 44px rgba(0, 0, 0, 0.55);
-  --glass-specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.12);
+  --key-bg: #1B2523;
+  --key-bg-alt: #24312E;
+  --key-ink: #EEF2EE;
+  --key-border: rgba(215, 232, 224, 0.08);
+  --key-shadow: 0 2px 0 rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --key-shadow-active: inset 0 2px 4px rgba(0, 0, 0, 0.5);
 
-  --grain-opacity: 0.03;
-  --receipt-tooth: #0B0C0E;
+  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.25);
+  --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 22px 54px rgba(0, 0, 0, 0.6);
+  --glass-specular: inset 0 0.5px 0 rgba(235, 250, 244, 0.09);
+  --grain-opacity: 0.025;
 }
 
-/* --------------------------------------------------------------------------
-   Edition III: 工坊 · Braun Atelier (Industrial Bauhaus Instrument)
-   -------------------------------------------------------------------------- */
-[data-theme="braun"] {
-  --bg-canvas: #E4E2DC;
-  --bg-surface: #F2F1EC;
-  --bg-surface-2: #D8D6CF;
-  --bg-elevated: #FAF9F6;
-  --bg-glass: rgba(242, 241, 236, 0.82);
-  --bg-glass-strong: rgba(242, 241, 236, 0.94);
-  --bg-receipt: #FAF9F5;
-
-  --ink-1: #121211;
-  --ink-2: #4D4C48;
-  --ink-3: #83817A;
-  --ink-inverse: #F7F6F2;
-
-  --line-hairline: rgba(18, 18, 17, 0.11);
-  --line-strong: rgba(18, 18, 17, 0.22);
-  --line-dashed: rgba(18, 18, 17, 0.22);
-
-  --accent: #EA4312;
-  --accent-hover: #D2380B;
-  --accent-soft: rgba(234, 67, 18, 0.13);
-  --accent-ink: #FFFFFF;
-
-  --positive: #1F7A4C;
-  --positive-soft: rgba(31, 122, 76, 0.12);
-  --warning: #B86E00;
-  --warning-soft: rgba(184, 110, 0, 0.13);
-  --danger: #C5221F;
-  --danger-soft: rgba(197, 34, 31, 0.12);
-
-  --key-bg: #1E1F21;
-  --key-bg-alt: #323438;
-  --key-ink: #F5F4F0;
-  --key-border: rgba(0, 0, 0, 0.35);
-  --key-shadow: 0 2.5px 0 #0B0B0C, 0 5px 10px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  --key-shadow-active: 0 0 0 #0B0B0C, inset 0 2px 4px rgba(0, 0, 0, 0.45);
-
-  --shadow-sm: 0 1px 2px rgba(18, 18, 17, 0.06);
-  --shadow-md: 0 6px 20px rgba(18, 18, 17, 0.09);
-  --shadow-lg: 0 18px 44px rgba(18, 18, 17, 0.16);
-  --shadow-receipt: 0 14px 32px rgba(18, 18, 17, 0.14);
-  --glass-specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.72);
-
-  --grain-opacity: 0.042;
-  --receipt-tooth: #E4E2DC;
-}
-
-/* Global Reset & Touch Ergonomics for iPhone / iPad */
+/* Global Reset */
 *, *::before, *::after {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
@@ -215,21 +204,20 @@ html {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  text-rendering: optimizeLegibility;
   touch-action: manipulation;
 }
 
 body {
   margin: 0;
-  min-height: 100%;
   min-height: 100dvh;
+  background: var(--bg-canvas-glow);
   background-color: var(--bg-canvas);
+  background-attachment: fixed;
   color: var(--ink-1);
   overflow-x: hidden;
-  transition: background-color 0.35s var(--ease-snappy), color 0.35s var(--ease-snappy);
+  transition: background-color 0.3s var(--ease-snappy), color 0.3s var(--ease-snappy);
 }
 
-/* Subtle Japanese Washi Paper Grain Overlay */
 .paper-grain {
   position: fixed;
   inset: 0;
@@ -240,44 +228,14 @@ body {
   background-size: 180px 180px;
 }
 
-button, input, textarea, select {
-  font: inherit;
-  color: inherit;
-}
+button, input, textarea, select { font: inherit; color: inherit; }
+button { cursor: pointer; border: none; background: none; padding: 0; }
+input, textarea { font-size: 16px; }
 
-button {
-  cursor: pointer;
-  border: none;
-  background: none;
-  padding: 0;
-}
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.serif { font-family: var(--font-serif); }
+.tnum { font-variant-numeric: tabular-nums; }
 
-input, textarea {
-  font-size: 16px; /* Prevents iOS Safari auto-zoom on focus */
-}
-
-.mono {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-}
-
-.serif {
-  font-family: var(--font-serif);
-}
-
-.tnum {
-  font-variant-numeric: tabular-nums;
-}
-
-/* Custom sleek scrollbars for iPad / desktop */
-::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: var(--line-strong);
-  border-radius: 99px;
-}
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 99px; }

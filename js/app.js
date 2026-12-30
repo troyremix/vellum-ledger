@@ -252,16 +252,7 @@ function handleKey(key) {
 
   const val = safeEvalArithmetic(draft.expr);
   draft.evaluatedAmount = val || 0;
-  if (/[+\-]/.test(draft.expr) && val !== null) {
-    draft.exprDisplay = `= ¥${formatMoney(val)}`;
-    const subMatch = draft.expr.match(/^(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)$/);
-    if (draft.couponAuto) {
-      draft.couponSaved = subMatch ? subMatch[2] : '';
-    }
-  } else {
-    draft.exprDisplay = '';
-    if (draft.couponAuto) draft.couponSaved = '';
-  }
+  draft.exprDisplay = (/[+\-]/.test(draft.expr) && val !== null) ? `= ¥${formatMoney(val)}` : '';
 
   if (ui.activeModal === 'keypad') {
     const bodyEl = document.getElementById('sheet-body');
@@ -630,7 +621,7 @@ function setupEvents() {
         sound.playTear();
         ui.activeModal = null;
         renderModal();
-        const row = document.querySelector(`.tx-row[data-tx-id="${id}"]`);
+        const row = document.querySelector(`.tx-card[data-tx-id="${id}"]`);
         if (row) {
           row.classList.add('tearing');
           setTimeout(() => {
