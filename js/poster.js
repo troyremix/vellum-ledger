@@ -3,7 +3,7 @@
    Produces Xiaohongshu / iOS Share Sheet ready archival receipt posters
    ========================================================================== */
 
-import { CHANNELS, CATEGORIES, SUB_PAY_RAILS } from './constants.js';
+import { CHANNELS, CATEGORIES, SUB_PAY_RAILS } from './constants.js?v=3.2';
 
 function drawPerforatedTicket(ctx, x, y, w, h, toothR = 7) {
   ctx.save();

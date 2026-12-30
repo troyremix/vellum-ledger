@@ -3,11 +3,11 @@
    Focus: Effortless recording, zero clutter, instant feedback, iOS Shortcuts
    ========================================================================== */
 
-import { APP_VERSION, CHANNELS, CATEGORIES, EDITIONS } from './constants.js';
-import { sound } from './sound.js';
-import { parseSmartInput, safeEvalArithmetic, parseBillCSV, inferCategory } from './parser.js';
-import { store, computeMonthSummary } from './store.js';
-import { exportReceiptPoster, exportMonthlyPoster } from './poster.js';
+import { APP_VERSION, CHANNELS, CATEGORIES, EDITIONS } from './constants.js?v=3.2';
+import { sound } from './sound.js?v=3.2';
+import { parseSmartInput, safeEvalArithmetic, parseBillCSV, inferCategory } from './parser.js?v=3.2';
+import { store, computeMonthSummary } from './store.js?v=3.2';
+import { exportReceiptPoster, exportMonthlyPoster } from './poster.js?v=3.2';
 import {
   renderLedgerView,
   renderInsightsView,
@@ -17,7 +17,7 @@ import {
   renderSettingsModal,
   renderQuickPreviewInner,
   formatMoney
-} from './views.js';
+} from './views.js?v=3.2';
 
 const now = new Date();
 
@@ -481,7 +481,7 @@ async function forceRefreshApp() {
   sound.playDetent();
   const btn = document.getElementById('refresh-app-btn');
   if (btn) btn.classList.add('spinning');
-  showToast('正在拉取最新版本…');
+  showToast('正在强制拉取最新版本…');
   try {
     if ('serviceWorker' in navigator) {
       const regs = await navigator.serviceWorker.getRegistrations();
@@ -491,8 +491,14 @@ async function forceRefreshApp() {
       const keys = await caches.keys();
       await Promise.all(keys.map((k) => caches.delete(k)));
     }
+    // Force iOS Safari HTTP disk cache to revalidate origin files (bypasses GitHub Pages max-age=600)
+    await Promise.allSettled([
+      './index.html',
+      './manifest.webmanifest',
+      './sw.js'
+    ].map((u) => fetch(u, { cache: 'reload' })));
   } catch {
-    // Proceed to hard reload even if cache API is unavailable
+    // Proceed to reload even if cache API is unavailable
   }
   const cleanBase = `${window.location.origin}${window.location.pathname}`;
   window.location.replace(`${cleanBase}?r=${Date.now()}`);

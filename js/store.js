@@ -2,7 +2,7 @@
    VELLUM · 素笺 v2 — Clean Local-First Store (Zero Fake Data)
    ========================================================================== */
 
-import { createCleanState } from './constants.js';
+import { createCleanState } from './constants.js?v=3.2';
 
 const STORAGE_KEY = 'vellum_ledger_state_v2';
 const LEGACY_KEY = 'vellum_ledger_state_v1';

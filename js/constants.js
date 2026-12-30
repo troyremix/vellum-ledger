@@ -2,7 +2,7 @@
    VELLUM · 素笺 v3.0 — Harmonized Mineral Pigments & Quiet-Luxury Editions
    ========================================================================== */
 
-export const APP_VERSION = 'v3.1';
+export const APP_VERSION = 'v3.2';
 
 export const CHANNELS = {
   wechat: {

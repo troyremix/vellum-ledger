@@ -13,12 +13,12 @@ import {
   SUB_PAY_RAILS,
   EDITIONS,
   DESIGN_STORY_CHAPTERS
-} from './constants.js';
+} from './constants.js?v=3.2';
 import {
   computeMonthSummary,
   computeCardGraceInfo,
   computeInstallmentWaterfall
-} from './store.js';
+} from './store.js?v=3.2';
 
 export function escapeHTML(str) {
   return String(str || '')
