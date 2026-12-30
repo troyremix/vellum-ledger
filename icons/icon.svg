@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#181715"/>
+  <!-- Warm Washi Thermal Receipt Slip -->
+  <path d="M124 96 H388 V398 L360 378 L332 398 L304 378 L276 398 L248 378 L220 398 L192 378 L164 398 L124 378 Z" fill="#F6F3EC"/>
+  <!-- Swiss Hairline Ink Bars -->
+  <rect x="164" y="152" width="116" height="18" rx="9" fill="#181715"/>
+  <rect x="164" y="198" width="184" height="12" rx="6" fill="#969084" opacity="0.55"/>
+  <rect x="164" y="232" width="144" height="12" rx="6" fill="#969084" opacity="0.4"/>
+  <!-- Dashed Perforation -->
+  <line x1="164" y1="286" x2="348" y2="286" stroke="#181715" stroke-width="4" stroke-dasharray="10 10" opacity="0.25"/>
+  <!-- Total Line -->
+  <rect x="164" y="318" width="84" height="22" rx="11" fill="#181715"/>
+  <!-- Braun International Orange Signal Dot -->
+  <circle cx="332" cy="161" r="22" fill="#E54D1A"/>
+</svg>

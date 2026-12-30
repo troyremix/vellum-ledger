@@ -1,0 +1,38 @@
+{
+  "name": "素笺 VELLUM · 极简无感记账手账",
+  "short_name": "素笺 VELLUM",
+  "description": "专为 iPhone 与 iPad 打造的极简无感记账 Web App。支持支付宝、微信支付、信用卡、美团外卖、淘宝闪购与信用卡分期。",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F4F1EA",
+  "theme_color": "#F4F1EA",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "极速印刻一笔",
+      "short_name": "记一笔",
+      "url": "./?quick=1"
+    }
+  ]
+}

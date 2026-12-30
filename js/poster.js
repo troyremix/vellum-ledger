@@ -1,0 +1,301 @@
+/* ==========================================================================
+   VELLUM · 素笺 — High-DPI Aesthetic Thermal Receipt & Journal PNG Generator
+   Produces Xiaohongshu / iOS Share Sheet ready archival receipt posters
+   ========================================================================== */
+
+import { CHANNELS, CATEGORIES, SUB_PAY_RAILS } from './constants.js';
+
+function drawPerforatedTicket(ctx, x, y, w, h, toothR = 7) {
+  ctx.save();
+  ctx.fillStyle = '#FFFEFB';
+  ctx.shadowColor = 'rgba(24, 23, 21, 0.14)';
+  ctx.shadowBlur = 32;
+  ctx.shadowOffsetY = 14;
+  ctx.fillRect(x, y, w, h);
+  ctx.restore();
+
+  // Cut circular notches along top & bottom using canvas backdrop color
+  ctx.save();
+  ctx.fillStyle = '#EFECE3';
+  const step = toothR * 2.5;
+  for (let cx = x + step / 2; cx < x + w - 4; cx += step) {
+    ctx.beginPath();
+    ctx.arc(cx, y, toothR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(cx, y + h, toothR, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawDashedRule(ctx, x1, x2, y) {
+  ctx.save();
+  ctx.strokeStyle = 'rgba(24, 23, 21, 0.18)';
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([5, 5]);
+  ctx.beginPath();
+  ctx.moveTo(x1, y);
+  ctx.lineTo(x2, y);
+  ctx.stroke();
+  ctx.restore();
+}
+
+async function shareOrDownloadCanvas(canvas, filename, title) {
+  return new Promise((resolve) => {
+    canvas.toBlob(async (blob) => {
+      if (!blob) return resolve(false);
+      try {
+        const file = new File([blob], filename, { type: 'image/png' });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ title, files: [file] });
+          return resolve(true);
+        }
+      } catch (err) {
+        if (err && err.name === 'AbortError') return resolve(false);
+      }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      resolve(true);
+    }, 'image/png');
+  });
+}
+
+export async function exportReceiptPoster(tx, cards = []) {
+  const scale = 2;
+  const W = 420;
+  const H = 640;
+  const canvas = document.createElement('canvas');
+  canvas.width = W * scale;
+  canvas.height = H * scale;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(scale, scale);
+
+  // Warm Washi Studio Backdrop
+  ctx.fillStyle = '#EFECE3';
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle corner brand mark
+  ctx.fillStyle = '#8C867A';
+  ctx.font = '600 10px ui-monospace, Menlo, monospace';
+  ctx.fillText('VELLUM · 素笺 ARCHIVAL RECEIPT', 36, 36);
+
+  const txX = 36;
+  const txY = 56;
+  const txW = W - 72;
+  const txH = H - 112;
+  drawPerforatedTicket(ctx, txX, txY, txW, txH, 6.5);
+
+  const ch = CHANNELS[tx.channel] || CHANNELS.wechat;
+  const cat = CATEGORIES[tx.category] || CATEGORIES.dining;
+  const card = cards.find((c) => c.id === tx.cardId);
+  const dt = new Date(tx.date);
+  const serial = `NO. VL-${dt.getFullYear()}${String(dt.getMonth() + 1).padStart(2, '0')}${String(dt.getDate()).padStart(2, '0')}-${tx.id.slice(-4).toUpperCase()}`;
+
+  // Header
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#8C867A';
+  ctx.font = '500 10.5px ui-monospace, Menlo, monospace';
+  ctx.fillText(serial, W / 2, txY + 42);
+
+  ctx.fillStyle = '#181715';
+  ctx.font = '600 22px "Songti SC", "Noto Serif SC", Georgia, serif';
+  const titleText = tx.merchant.length > 14 ? tx.merchant.slice(0, 14) + '…' : tx.merchant;
+  ctx.fillText(titleText, W / 2, txY + 78);
+
+  ctx.font = '700 38px ui-monospace, Menlo, monospace';
+  const prefix = tx.type === 'income' ? '+' : '¥';
+  ctx.fillText(`${prefix}${tx.amount.toFixed(2)}`, W / 2, txY + 130);
+
+  // Angled Rubber Stamp
+  ctx.save();
+  ctx.translate(W / 2, txY + 162);
+  ctx.rotate(-0.045);
+  const stampText = tx.installmentMeta
+    ? `INST ${String(tx.installmentMeta.current).padStart(2, '0')}/${String(tx.installmentMeta.total).padStart(2, '0')} · ${ch.name}`
+    : `STAMPED · ${ch.name}`;
+  ctx.font = '700 10.5px ui-monospace, Menlo, monospace';
+  const tw = ctx.measureText(stampText).width + 20;
+  ctx.strokeStyle = '#E54D1A';
+  ctx.lineWidth = 1.6;
+  ctx.strokeRect(-tw / 2, -13, tw, 24);
+  ctx.fillStyle = '#E54D1A';
+  ctx.fillText(stampText, 0, 3);
+  ctx.restore();
+
+  drawDashedRule(ctx, txX + 22, txX + txW - 22, txY + 198);
+
+  // Metadata Key-Values
+  const subRail = SUB_PAY_RAILS.find((r) => r.id === tx.subPay);
+  const rows = [
+    ['支付方式', ch.name + (subRail ? ` (${subRail.label})` : '') + (card ? ` · ${card.name}` : '')],
+    ['生活分类', `${cat.symbol} ${cat.name}`],
+    ['记录时刻', `${dt.getFullYear()}.${String(dt.getMonth() + 1).padStart(2, '0')}.${String(dt.getDate()).padStart(2, '0')} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`]
+  ];
+  if (tx.couponSaved > 0) {
+    rows.push(['神券/补贴省下', `- ¥${tx.couponSaved.toFixed(2)}`]);
+  }
+  if (tx.installmentMeta) {
+    rows.push(['分期总价', `¥${tx.installmentMeta.totalAmount.toFixed(2)} (${tx.installmentMeta.total}期)`]);
+  }
+  if (tx.note) {
+    rows.push(['手账备注', tx.note.slice(0, 18)]);
+  }
+
+  let curY = txY + 232;
+  for (const [k, v] of rows) {
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#8C867A';
+    ctx.font = '400 12.5px -apple-system, "PingFang SC", sans-serif';
+    ctx.fillText(k, txX + 24, curY);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = k.includes('省下') ? '#15803D' : '#181715';
+    ctx.font = '500 12.5px -apple-system, "PingFang SC", sans-serif';
+    ctx.fillText(v, txX + txW - 24, curY);
+    curY += 32;
+  }
+
+  drawDashedRule(ctx, txX + 22, txX + txW - 22, txY + txH - 104);
+
+  // Decorative Barcode
+  let bx = txX + 46;
+  const barY = txY + txH - 82;
+  const pattern = [2, 2, 1, 3, 2, 1, 4, 1, 2, 2, 3, 1, 2, 3, 1, 2, 2, 1, 3, 2, 2, 1, 4, 1, 2, 2, 1, 3, 2, 1, 2];
+  ctx.fillStyle = 'rgba(24, 23, 21, 0.72)';
+  pattern.forEach((w, idx) => {
+    if (idx % 2 === 0 && bx + w * 2.4 < txX + txW - 44) {
+      ctx.fillRect(bx, barY, w * 2.4, 30);
+    }
+    bx += w * 2.8;
+  });
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#8C867A';
+  ctx.font = '500 10px ui-monospace, Menlo, monospace';
+  ctx.fillText('“每一次支付，都是生活落下的温度”', W / 2, txY + txH - 28);
+
+  return shareOrDownloadCanvas(canvas, `vellum-receipt-${tx.id.slice(-4)}.png`, `素笺小票 · ${tx.merchant}`);
+}
+
+export async function exportMonthlyPoster(summary, year, month) {
+  const scale = 2;
+  const W = 440;
+  const H = 660;
+  const canvas = document.createElement('canvas');
+  canvas.width = W * scale;
+  canvas.height = H * scale;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(scale, scale);
+
+  // Warm Paper Sheet
+  ctx.fillStyle = '#F4F1EA';
+  ctx.fillRect(0, 0, W, H);
+
+  // Top Swiss Rule & Masthead
+  ctx.fillStyle = '#181715';
+  ctx.fillRect(32, 32, W - 64, 2);
+
+  ctx.textAlign = 'left';
+  ctx.font = '700 10px ui-monospace, Menlo, monospace';
+  ctx.fillStyle = '#8C867A';
+  ctx.fillText(`VELLUM MONTHLY JOURNAL · ISSUE ${year}.${String(month + 1).padStart(2, '0')}`, 32, 54);
+
+  // Orange Signal Dot
+  ctx.fillStyle = '#E54D1A';
+  ctx.beginPath();
+  ctx.arc(W - 38, 50, 5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#181715';
+  ctx.font = '600 28px "Songti SC", "Noto Serif SC", Georgia, serif';
+  ctx.fillText(`${month + 1}月生活手账志`, 32, 98);
+
+  ctx.font = '400 13px -apple-system, "PingFang SC", sans-serif';
+  ctx.fillStyle = '#5E5A52';
+  ctx.fillText(`本月共落笔 ${summary.txs.length} 枚小票 · 温和掌控每一刻流动`, 32, 124);
+
+  // Primary Total Box
+  ctx.fillStyle = '#FCFBF8';
+  ctx.fillRect(32, 148, W - 64, 122);
+  ctx.strokeStyle = 'rgba(24, 23, 21, 0.1)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(32, 148, W - 64, 122);
+
+  ctx.fillStyle = '#8C867A';
+  ctx.font = '500 11px ui-monospace, Menlo, monospace';
+  ctx.fillText('TOTAL OUTFLOW / 本月总支出', 50, 178);
+
+  ctx.fillStyle = '#181715';
+  ctx.font = '700 38px ui-monospace, Menlo, monospace';
+  ctx.fillText(`¥${summary.expense.toFixed(2)}`, 50, 224);
+
+  ctx.fillStyle = '#15803D';
+  ctx.font = '500 12.5px -apple-system, "PingFang SC", sans-serif';
+  ctx.fillText(`神券与闪购累计省下 ¥${summary.couponSaved.toFixed(2)}  ·  剩余安全预算 ¥${summary.safeRemaining.toFixed(0)}`, 50, 252);
+
+  // Channel Spectrum
+  ctx.fillStyle = '#8C867A';
+  ctx.font = '600 10.5px ui-monospace, Menlo, monospace';
+  ctx.fillText('PAYMENT SPECTRUM / 渠道分布', 32, 306);
+
+  const entries = Object.entries(summary.byChannel).sort((a, b) => b[1] - a[1]);
+  let barX = 32;
+  const barW = W - 64;
+  entries.forEach(([chId, val]) => {
+    const ch = CHANNELS[chId] || CHANNELS.wechat;
+    const w = summary.expense > 0 ? Math.max(4, (val / summary.expense) * barW) : 0;
+    ctx.fillStyle = ch.color;
+    ctx.fillRect(barX, 318, w - 2, 12);
+    barX += w;
+  });
+
+  let ly = 360;
+  entries.slice(0, 6).forEach(([chId, val]) => {
+    const ch = CHANNELS[chId] || CHANNELS.wechat;
+    const pct = summary.expense > 0 ? Math.round((val / summary.expense) * 100) : 0;
+    ctx.fillStyle = ch.color;
+    ctx.fillRect(32, ly - 9, 9, 9);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#181715';
+    ctx.font = '500 13px -apple-system, "PingFang SC", sans-serif';
+    ctx.fillText(ch.name, 50, ly);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#8C867A';
+    ctx.font = '400 12px ui-monospace, Menlo, monospace';
+    ctx.fillText(`${pct}%`, W - 122, ly);
+
+    ctx.fillStyle = '#181715';
+    ctx.font = '600 13px ui-monospace, Menlo, monospace';
+    ctx.fillText(`¥${val.toFixed(2)}`, W - 32, ly);
+    ly += 30;
+  });
+
+  // Delivery & Flash Spotlight
+  drawDashedRule(ctx, 32, W - 32, 552);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#5E5A52';
+  ctx.font = '500 12px -apple-system, "PingFang SC", sans-serif';
+  const ds = summary.deliveryStats;
+  ctx.fillText(
+    `美团外卖 ${ds.meituanCount} 单 (¥${ds.meituanTotal.toFixed(0)})  ·  淘宝闪购 ${ds.taobaoCount} 单 (¥${ds.taobaoTotal.toFixed(0)})`,
+    32,
+    584
+  );
+
+  ctx.fillStyle = '#181715';
+  ctx.fillRect(32, H - 52, W - 64, 1);
+  ctx.fillStyle = '#8C867A';
+  ctx.font = '500 10.5px ui-monospace, Menlo, monospace';
+  ctx.fillText('VELLUM · 素笺  |  TACTILE PERSONAL LEDGER', 32, H - 28);
+
+  return shareOrDownloadCanvas(canvas, `vellum-journal-${year}-${month + 1}.png`, `素笺 ${month + 1}月手账志`);
+}
