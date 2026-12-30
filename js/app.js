@@ -3,7 +3,7 @@
    Focus: Effortless recording, zero clutter, instant feedback, iOS Shortcuts
    ========================================================================== */
 
-import { CHANNELS, EDITIONS } from './constants.js';
+import { APP_VERSION, CHANNELS, EDITIONS } from './constants.js';
 import { sound } from './sound.js';
 import { parseSmartInput, safeEvalArithmetic, parseBillCSV, inferCategory } from './parser.js';
 import { store, computeMonthSummary } from './store.js';
@@ -87,6 +87,9 @@ function renderAll() {
 
   const monthEl = document.getElementById('header-month-label');
   if (monthEl) monthEl.textContent = `${ui.year}.${String(ui.month + 1).padStart(2, '0')}`;
+
+  const verEl = document.getElementById('header-version-label');
+  if (verEl) verEl.textContent = APP_VERSION;
 
   document.querySelectorAll('[data-nav-tab]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.navTab === ui.tab);
@@ -379,6 +382,12 @@ async function handleClipboardPaste() {
 /* iOS Shortcut URL Scheme Auto-Capture */
 function processURLShortcut() {
   const params = new URLSearchParams(window.location.search);
+  // Clean cache-busting refresh parameter (?r=...) without touching anything else
+  if (params.has('r') && !params.get('quick') && !params.get('text') && !params.get('amount')) {
+    window.history.replaceState({}, document.title, `${window.location.origin}${window.location.pathname}${window.location.hash}`);
+    setTimeout(() => showToast(`已更新至最新版 ${APP_VERSION}`), 250);
+    return;
+  }
   if (!params.get('quick') && !params.get('text') && !params.get('amount')) return;
 
   const autosave = params.get('autosave') === '1';
@@ -459,6 +468,27 @@ function bindFileInputs() {
   }
 }
 
+async function forceRefreshApp() {
+  sound.playDetent();
+  const btn = document.getElementById('refresh-app-btn');
+  if (btn) btn.classList.add('spinning');
+  showToast('正在拉取最新版本…');
+  try {
+    if ('serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.unregister()));
+    }
+    if ('caches' in window) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+    }
+  } catch {
+    // Proceed to hard reload even if cache API is unavailable
+  }
+  const cleanBase = `${window.location.origin}${window.location.pathname}`;
+  window.location.replace(`${cleanBase}?r=${Date.now()}`);
+}
+
 function setupEvents() {
   document.addEventListener('mousedown', (e) => {
     if (e.target.closest('[data-action="confirm-capture"]')) e.preventDefault();
@@ -509,6 +539,9 @@ function setupEvents() {
         sound.playDetent();
         ui.activeModal = 'settings';
         renderModal();
+        break;
+      case 'force-refresh':
+        await forceRefreshApp();
         break;
       case 'open-budget':
         sound.playDetent();

@@ -1,8 +1,9 @@
 /* ==========================================================================
-   VELLUM · 素笺 — Offline-First Service Worker (GitHub Pages Relative Scope)
+   VELLUM · 素笺 — Network-First Offline-Capable Service Worker (v2.4)
+   Always fetches fresh GitHub Pages release when online; serves cache offline.
    ========================================================================== */
 
-const CACHE_NAME = 'vellum-ledger-v4';
+const CACHE_NAME = 'vellum-ledger-v2.4';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
@@ -46,33 +47,17 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // For navigations (including iOS Shortcut URLs with ?quick=1...), serve cached index with network fallback
-  if (req.mode === 'navigate') {
-    event.respondWith(
-      fetch(req)
-        .then((res) => {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((c) => c.put('./index.html', clone));
-          return res;
-        })
-        .catch(() => caches.match('./index.html'))
-    );
-    return;
-  }
-
-  // Stale-while-revalidate for static assets
+  // Network-first so iPhone Home Screen PWA automatically gets new deploys when online
   event.respondWith(
-    caches.match(req).then((cached) => {
-      const networkFetch = fetch(req)
-        .then((res) => {
-          if (res && res.status === 200) {
-            const clone = res.clone();
-            caches.open(CACHE_NAME).then((c) => c.put(req, clone));
-          }
-          return res;
-        })
-        .catch(() => cached);
-      return cached || networkFetch;
-    })
+    fetch(req, { cache: 'no-cache' })
+      .then((res) => {
+        if (res && res.status === 200) {
+          const clone = res.clone();
+          const cacheKey = req.mode === 'navigate' ? './index.html' : req;
+          caches.open(CACHE_NAME).then((c) => c.put(cacheKey, clone));
+        }
+        return res;
+      })
+      .catch(() => caches.match(req.mode === 'navigate' ? './index.html' : req))
   );
 });

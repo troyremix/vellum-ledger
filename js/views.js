@@ -4,6 +4,7 @@
    ========================================================================== */
 
 import {
+  APP_VERSION,
   CHANNELS,
   CHANNEL_LIST,
   CATEGORIES,
@@ -731,6 +732,20 @@ export function renderSettingsModal(state) {
   const shortcutUrl = `${baseUrl}?quick=1&autosave=0&text=[OCR文本]`;
 
   return `
+    <!-- 0. Version & Instant PWA Refresh -->
+    <div class="settings-group">
+      <div class="settings-group-title">版本与更新</div>
+      <div class="settings-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+          <div>
+            <div style="font-size:14px;font-weight:600">素笺 VELLUM <span class="mono" style="color:var(--accent)">${APP_VERSION}</span></div>
+            <div style="font-size:12px;color:var(--ink-3);margin-top:2px">清除离线缓存并拉取最新代码（不会清除本地账单）</div>
+          </div>
+        </div>
+        <button class="btn-flat ink" data-action="force-refresh">立即刷新到最新版本</button>
+      </div>
+    </div>
+
     <!-- 1. iPhone Shortcuts Frictionless Setup -->
     <div class="settings-group">
       <div class="settings-group-title">iPhone / iPad 轻点背面无感记账</div>
