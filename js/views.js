@@ -227,7 +227,7 @@ export function renderQuickPreviewInner(p) {
     <span style="padding:2px 8px;border-radius:6px;background:${ch.soft};color:${ch.color};font-size:11.5px;font-weight:600">${ch.short}</span>
     <strong>${escapeHTML(p.merchant)}</strong>
     ${p.couponSaved > 0 ? `<span class="tag-saved" style="font-size:12px">省¥${p.couponSaved}</span>` : ''}
-    ${p.installmentPlan ? `<span class="tag-inst" style="font-size:12px">${p.installmentPlan.periods}期</span>` : ''}
+    ${p.installmentPlan ? `<span class="tag-inst" style="font-size:12px">第${p.installmentPlan.currentPeriod || 1}/${p.installmentPlan.periods}期</span>` : ''}
     <span class="mono" style="font-weight:600">${p.type === 'income' ? '+' : '¥'}${formatMoney(p.amount)}</span>
   `;
 }
@@ -518,7 +518,7 @@ export function renderKeypadSheet(state, draft) {
             <button class="${draft.type === 'expense' ? 'active' : ''}" data-action="draft-type" data-type="expense">支出</button>
             <button class="${draft.type === 'income' ? 'active' : ''}" data-action="draft-type" data-type="income">收入</button>
           </div>
-          <span class="pad-hint">${escapeHTML(draft.exprDisplay || (isInst ? `${draft.periods}期 · 每月 ¥${instMonthly}` : '支持算式如 42-10'))}</span>
+          <span class="pad-hint">${escapeHTML(draft.exprDisplay || (isInst ? `输入总价 · 第${draft.currentPeriod}/${draft.periods}期 · ¥${instMonthly}/月` : '支持算式如 42-10'))}</span>
         </div>
 
         <div class="pad-amount-row">
@@ -595,7 +595,7 @@ export function renderKeypadSheet(state, draft) {
       ${isInst ? `
         <div class="extra-box">
           <div class="extra-row">
-            <span class="extra-label">分期期数</span>
+            <span class="extra-label">总期数</span>
             <div class="reel-group">
               ${[3, 6, 12, 24].map((p) => `
                 <button class="reel-btn ${draft.periods === p ? 'active' : ''}" data-action="draft-periods" data-periods="${p}">${p}期</button>
@@ -603,7 +603,17 @@ export function renderKeypadSheet(state, draft) {
             </div>
           </div>
           <div class="extra-row">
-            <span class="extra-label">月费率 · 预计每月 <strong class="mono" style="color:var(--accent)">¥${instMonthly}</strong></span>
+            <span class="extra-label">当前第几期${draft.currentPeriod === draft.periods ? '（最后一期）' : `（还剩 ${draft.periods - draft.currentPeriod} 期）`}</span>
+            <div class="reel-group" style="align-items:center">
+              <button class="reel-btn" data-action="draft-cur-dec" aria-label="上一期" ${draft.currentPeriod <= 1 ? 'style="opacity:0.4"' : ''}>−</button>
+              <span class="mono" style="font-size:12.5px;font-weight:600;display:inline-flex;align-items:center;gap:2px">
+                第<input id="draft-cur-input" type="number" inputmode="numeric" min="1" max="${draft.periods}" value="${draft.currentPeriod}" style="width:36px;height:26px;text-align:center;border:0.5px solid var(--line-strong);border-radius:6px;background:var(--bg-surface);font-family:var(--font-mono);font-size:13px;font-weight:600;outline:none" />/${draft.periods}期
+              </span>
+              <button class="reel-btn" data-action="draft-cur-inc" aria-label="下一期" ${draft.currentPeriod >= draft.periods ? 'style="opacity:0.4"' : ''}>+</button>
+            </div>
+          </div>
+          <div class="extra-row">
+            <span class="extra-label">月费率 · 本期入账 <strong class="mono" style="color:var(--accent)">¥${instMonthly}</strong></span>
             <div class="reel-group">
               <button class="reel-btn ${draft.feeRate === 0 ? 'active' : ''}" data-action="draft-feerate" data-rate="0">免息</button>
               <button class="reel-btn ${draft.feeRate === 0.6 ? 'active' : ''}" data-action="draft-feerate" data-rate="0.6">0.6%</button>

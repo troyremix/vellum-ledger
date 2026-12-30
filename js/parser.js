@@ -96,10 +96,19 @@ export function parseSmartInput(rawText, cards = []) {
     && !/(付款|消费|支出|外卖|分期)/.test(raw);
   const type = isIncome ? 'income' : 'expense';
 
-  // 2. Detect Installment intent (e.g., "分12期", "6期免息", "24期 费率0.6%")
-  const instMatch = raw.match(/(?:分\s*)?(\d{1,2})\s*期/);
+  // 2. Detect Installment intent (e.g., "分12期", "6期免息", "第4期", "已还3期")
+  const curPeriodMatch = raw.match(/(?:当前)?第\s*(\d{1,2})\s*期/);
+  const paidMatch = raw.match(/已还\s*(\d{1,2})\s*期/);
+  const rawWithoutCur = raw
+    .replace(/(?:当前)?第\s*\d{1,2}\s*期/g, ' ')
+    .replace(/已还\s*\d{1,2}\s*期/g, ' ');
+  const instMatch = rawWithoutCur.match(/(?:分|共)?\s*(\d{1,2})\s*期/);
   const periods = instMatch ? parseInt(instMatch[1], 10) : 0;
   const isInstallment = periods >= 2 && periods <= 36;
+  let currentPeriod = 1;
+  if (curPeriodMatch) currentPeriod = parseInt(curPeriodMatch[1], 10);
+  else if (paidMatch) currentPeriod = parseInt(paidMatch[1], 10) + 1;
+  if (isInstallment) currentPeriod = Math.min(periods, Math.max(1, currentPeriod));
   const feeMatch = raw.match(/费率\s*(\d+(?:\.\d+)?)\s*%?/);
   const feeRate = /免息|0息|零息/.test(raw) ? 0 : (feeMatch ? parseFloat(feeMatch[1]) : 0);
 
@@ -198,7 +207,9 @@ export function parseSmartInput(rawText, cards = []) {
       .replace(/尾号\s*\d{4}/g, ' ')
       .replace(/\d{1,2}月\d{1,2}日/g, ' ')
       .replace(/\d{1,2}:\d{2}/g, ' ')
-      .replace(/(?:分\s*)?\d{1,2}\s*期/g, ' ')
+      .replace(/(?:当前)?第\s*\d{1,2}\s*期/g, ' ')
+      .replace(/已还\s*\d{1,2}\s*期/g, ' ')
+      .replace(/(?:分|共)?\s*\d{1,2}\s*期/g, ' ')
       .replace(/费率\s*\d+(?:\.\d+)?\s*%?/g, ' ')
       .replace(/(?:满\d+)?(?:减|立减|红包|抵扣|优惠|补贴|省|神券)\s*[¥￥]?\s*\d+(?:\.\d{1,2})?/g, ' ');
     const numMatch = scrubbed.match(/(\d+(?:\.\d{1,2})?)/);
@@ -227,7 +238,9 @@ export function parseSmartInput(rawText, cards = []) {
       .replace(/(微信支付凭证|支付宝付款成功|付款成功|付款给|消费人民币|您尾号\d+信用卡)/g, ' ')
       .replace(/(美团外卖|美团|淘宝闪购|闪购|微信支付|微信|支付宝|招行信用卡|中信信用卡|交行信用卡|信用卡|免息|0息|零息)/g, ' ')
       .replace(/(?:满\d+)?(?:减|立减|红包|抵扣|优惠|补贴|省|神券)\s*[¥￥]?\s*\d+(?:\.\d{1,2})?/g, ' ')
-      .replace(/(?:分\s*)?\d{1,2}\s*期/g, ' ')
+      .replace(/(?:当前)?第\s*\d{1,2}\s*期/g, ' ')
+      .replace(/已还\s*\d{1,2}\s*期/g, ' ')
+      .replace(/(?:分|共)?\s*\d{1,2}\s*期/g, ' ')
       .replace(/费率\s*\d+(?:\.\d+)?\s*%?/g, ' ')
       .replace(/(\d+(?:\.\d+)?\s*[+\-*/]\s*\d+(?:\.\d+)?)/g, ' ')
       .replace(/[¥￥]?\d+(?:,\d{3})*(?:\.\d{1,2})?\s*(?:元|块)?/g, ' ')
@@ -261,6 +274,7 @@ export function parseSmartInput(rawText, cards = []) {
     installmentPlan = {
       totalAmount: amount,
       periods,
+      currentPeriod,
       feeRate,
       monthlyAmount
     };

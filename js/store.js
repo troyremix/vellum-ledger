@@ -90,6 +90,7 @@ class LedgerStore {
 
     if (txInput.channel === 'installment' && txInput.installmentPlan && !installmentId) {
       const plan = txInput.installmentPlan;
+      const curPeriod = Math.min(plan.periods, Math.max(1, parseInt(plan.currentPeriod, 10) || 1));
       installmentId = 'inst-' + Date.now().toString(36);
       const dt = new Date(dateISO);
       const startYm = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
@@ -99,14 +100,14 @@ class LedgerStore {
         cardId: txInput.cardId || (this.state.cards[0]?.id || ''),
         totalAmount: plan.totalAmount,
         periods: plan.periods,
-        paidPeriods: 1,
+        paidPeriods: curPeriod,
         feeRate: plan.feeRate || 0,
         monthlyAmount: plan.monthlyAmount,
         category: txInput.category || 'shopping',
         startYm
       });
-      installmentMeta = { current: 1, total: plan.periods, totalAmount: plan.totalAmount };
-      merchant = `${merchant} (第 01/${String(plan.periods).padStart(2, '0')} 期)`;
+      installmentMeta = { current: curPeriod, total: plan.periods, totalAmount: plan.totalAmount };
+      merchant = `${merchant} (第 ${String(curPeriod).padStart(2, '0')}/${String(plan.periods).padStart(2, '0')} 期)`;
     }
 
     const tx = {

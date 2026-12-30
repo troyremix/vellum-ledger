@@ -52,6 +52,7 @@ function createEmptyDraft(overrides = {}) {
     category: 'dining',
     showCatPicker: false,
     periods: 12,
+    currentPeriod: 1,
     feeRate: 0,
     ...overrides
   };
@@ -268,7 +269,13 @@ function submitDraft() {
   let finalAmount = val;
   if (isInst) {
     const monthly = Math.round(((val / draft.periods) + val * (draft.feeRate / 100)) * 100) / 100;
-    installmentPlan = { totalAmount: val, periods: draft.periods, feeRate: draft.feeRate, monthlyAmount: monthly };
+    installmentPlan = {
+      totalAmount: val,
+      periods: draft.periods,
+      currentPeriod: Math.min(draft.periods, Math.max(1, draft.currentPeriod || 1)),
+      feeRate: draft.feeRate,
+      monthlyAmount: monthly
+    };
     finalAmount = monthly;
   }
 
@@ -291,7 +298,7 @@ function submitDraft() {
   ui.tab = 'ledger';
   draft = createEmptyDraft({ channel: draft.channel });
   ui.activeModal = null;
-  showToast(isInst ? `已记 ${installmentPlan.periods} 期分期 · 每月 ¥${formatMoney(finalAmount)}` : `已记下 ¥${formatMoney(tx.amount)}`);
+  showToast(isInst ? `已记第 ${installmentPlan.currentPeriod}/${installmentPlan.periods} 期 · 每月 ¥${formatMoney(finalAmount)}` : `已记下 ¥${formatMoney(tx.amount)}`);
   renderAll();
   setTimeout(() => { ui.lastPrintedId = null; }, 800);
 }
@@ -601,6 +608,17 @@ function setupEvents() {
       case 'draft-periods':
         sound.playDetent();
         draft.periods = Number(actEl.dataset.periods);
+        if (draft.currentPeriod > draft.periods) draft.currentPeriod = draft.periods;
+        renderModal();
+        break;
+      case 'draft-cur-dec':
+        sound.playDetent();
+        draft.currentPeriod = Math.max(1, (draft.currentPeriod || 1) - 1);
+        renderModal();
+        break;
+      case 'draft-cur-inc':
+        sound.playDetent();
+        draft.currentPeriod = Math.min(draft.periods, (draft.currentPeriod || 1) + 1);
         renderModal();
         break;
       case 'draft-feerate':
@@ -705,6 +723,11 @@ function setupEvents() {
     } else if (e.target.id === 'draft-coupon-input') {
       draft.couponSaved = e.target.value;
       draft.couponAuto = false;
+    } else if (e.target.id === 'draft-cur-input') {
+      const n = parseInt(e.target.value, 10);
+      if (Number.isFinite(n)) {
+        draft.currentPeriod = Math.min(draft.periods, Math.max(1, n));
+      }
     }
   });
 
