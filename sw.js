@@ -3,7 +3,7 @@
    Always fetches fresh GitHub Pages release when online; serves cache offline.
    ========================================================================== */
 
-const CACHE_NAME = 'vellum-ledger-v3.0';
+const CACHE_NAME = 'vellum-ledger-v3.1';
 const PRECACHE_ASSETS = [
   './',
   './index.html',

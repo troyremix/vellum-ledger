@@ -59,6 +59,9 @@
   --line-hairline: rgba(236, 225, 206, 0.085);
   --line-strong: rgba(236, 225, 206, 0.15);
   --line-dashed: rgba(236, 225, 206, 0.14);
+  --cell-empty-bg: rgba(243, 239, 231, 0.07);
+  --cell-empty-border: rgba(243, 239, 231, 0.22);
+  --cell-paid: #DED8CC;
 
   /* Champagne Bronze Gold Focal Accent */
   --accent: #D4A36A;
@@ -114,6 +117,9 @@
   --line-hairline: rgba(24, 23, 21, 0.075);
   --line-strong: rgba(24, 23, 21, 0.14);
   --line-dashed: rgba(24, 23, 21, 0.14);
+  --cell-empty-bg: rgba(24, 23, 21, 0.055);
+  --cell-empty-border: rgba(24, 23, 21, 0.18);
+  --cell-paid: #262420;
 
   --accent: #B87B3E;
   --accent-hover: #A36A31;
@@ -166,6 +172,9 @@
   --line-hairline: rgba(215, 232, 224, 0.085);
   --line-strong: rgba(215, 232, 224, 0.16);
   --line-dashed: rgba(215, 232, 224, 0.14);
+  --cell-empty-bg: rgba(238, 242, 238, 0.07);
+  --cell-empty-border: rgba(238, 242, 238, 0.22);
+  --cell-paid: #D4DFD9;
 
   --accent: #CCB280;
   --accent-hover: #DBC496;

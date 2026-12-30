@@ -258,6 +258,21 @@ function renderQuickPreview(p) {
   `;
 }
 
+function renderSegmentedMatrix(paidPeriods, totalPeriods, micro = false) {
+  const cols = totalPeriods <= 12 ? totalPeriods : 12;
+  const wrapCls = micro ? 'tx-micro-segs' : 'seg-matrix';
+  const cellCls = micro ? 'tx-micro-cell' : 'seg-cell';
+  return `
+    <div class="${wrapCls}" style="grid-template-columns:repeat(${cols}, 1fr)">
+      ${Array.from({ length: totalPeriods }).map((_, idx) => {
+        const num = idx + 1;
+        const stateCls = num < paidPeriods ? 'paid' : (num === paidPeriods ? 'current' : '');
+        return `<span class="${cellCls} ${stateCls}" title="第 ${num}/${totalPeriods} 期"></span>`;
+      }).join('')}
+    </div>
+  `;
+}
+
 /* Scheme B Golden 2-Tier Independent Card (Full Wrapping Title — NEVER Truncates!) */
 function renderTxCard(tx, cards, ui) {
   const ch = CHANNELS[tx.channel] || CHANNELS.wechat;
@@ -292,6 +307,7 @@ function renderTxCard(tx, cards, ui) {
         </div>
         <span class="tx-time">${hm}</span>
       </div>
+      ${tx.installmentMeta ? renderSegmentedMatrix(tx.installmentMeta.current, tx.installmentMeta.total, true) : ''}
     </article>
   `;
 }
@@ -509,13 +525,12 @@ export function renderCreditView(state) {
         </div>
       </section>
 
-      <!-- Individual Installment Control Cards -->
+      <!-- Individual Installment Control Cards with High-Contrast Segmented Cells -->
       <div style="display:flex;flex-direction:column;gap:10px">
         ${active.map((plan) => {
           const remain = plan.periods - plan.paidPeriods;
           const remainAmt = Math.round(remain * plan.monthlyAmount * 100) / 100;
-          const prevPct = ((plan.paidPeriods - 1) / plan.periods) * 100;
-          const curPct = (1 / plan.periods) * 100;
+          const pct = Math.round((plan.paidPeriods / plan.periods) * 100);
           const payoffLabel = computePayoffDateLabel(remain);
           const card = state.cards.find((c) => c.id === plan.cardId);
 
@@ -529,14 +544,20 @@ export function renderCreditView(state) {
                 </div>
               </div>
 
-              <div class="inst-bar-bg">
-                ${prevPct > 0 ? `<div class="inst-bar-paid" style="width:${prevPct.toFixed(1)}%"></div>` : ''}
-                <div class="inst-bar-cur" style="width:${curPct.toFixed(1)}%"></div>
+              ${renderSegmentedMatrix(plan.paidPeriods, plan.periods, false)}
+
+              <div class="seg-legend-row">
+                <div class="seg-legend-items">
+                  <span class="seg-dot-key"><span class="seg-swatch paid"></span>已还 ${plan.paidPeriods - 1}</span>
+                  <span class="seg-dot-key"><span class="seg-swatch current"></span>本期第 ${plan.paidPeriods}</span>
+                  <span class="seg-dot-key"><span class="seg-swatch unpaid"></span>待还 ${remain}</span>
+                </div>
+                <span class="mono" style="color:var(--accent);font-weight:600">${pct}%</span>
               </div>
 
               <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--ink-2);flex-wrap:wrap;gap:6px">
-                <span>第 <strong class="mono">${plan.paidPeriods}/${plan.periods}</strong> 期${card ? ' · ' + escapeHTML(card.name) : ''}</span>
-                <span class="mono">剩 ${remain} 期 · ¥${formatMoney(remainAmt)} · ${payoffLabel} 还清</span>
+                <span>${card ? escapeHTML(card.name) + ' · ' : ''}共 ${plan.periods} 期</span>
+                <span class="mono">余 ¥${formatMoney(remainAmt)} · ${payoffLabel} 还清</span>
               </div>
 
               <div class="inst-actions-row">

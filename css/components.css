@@ -693,24 +693,85 @@
   gap: 12px;
 }
 
-.inst-bar-bg {
-  height: 8px;
-  border-radius: var(--r-pill);
-  background: var(--bg-surface-2);
-  overflow: hidden;
-  display: flex;
-  gap: 2px;
+/* Crisp Segmented Installment Cell Matrix (Countable per period!) */
+.seg-matrix {
+  display: grid;
+  gap: 4px;
 }
 
-.inst-bar-paid {
-  height: 100%;
-  background: var(--ink-1);
-  border-radius: var(--r-pill) 0 0 var(--r-pill);
+.seg-cell {
+  height: 10px;
+  border-radius: 3px;
+  background: var(--cell-empty-bg);
+  border: 0.5px solid var(--cell-empty-border);
+  transition: transform 0.15s;
 }
 
-.inst-bar-cur {
-  height: 100%;
+.seg-cell.paid {
+  background: var(--cell-paid);
+  border-color: transparent;
+}
+
+.seg-cell.current {
   background: var(--accent);
+  border-color: transparent;
+  box-shadow: 0 0 8px var(--accent-soft);
+}
+
+.seg-legend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.seg-legend-items {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.seg-dot-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.seg-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.seg-swatch.paid { background: var(--cell-paid); }
+.seg-swatch.current { background: var(--accent); }
+.seg-swatch.unpaid { background: var(--cell-empty-bg); border: 0.5px solid var(--cell-empty-border); }
+
+/* Micro Segmented Progress Strip on Ledger Installment Cards */
+.tx-micro-segs {
+  display: grid;
+  gap: 2.5px;
+  padding-top: 2px;
+}
+
+.tx-micro-cell {
+  height: 4px;
+  border-radius: 1.5px;
+  background: var(--cell-empty-bg);
+  border: 0.5px solid var(--cell-empty-border);
+}
+
+.tx-micro-cell.paid {
+  background: var(--cell-paid);
+  border-color: transparent;
+}
+
+.tx-micro-cell.current {
+  background: var(--accent);
+  border-color: transparent;
 }
 
 .inst-actions-row {

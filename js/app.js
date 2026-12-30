@@ -62,6 +62,7 @@ function createEmptyDraft(overrides = {}) {
 
 let draft = createEmptyDraft();
 let toastTimer = null;
+let appliedThemeColor = '';
 
 function showToast(msg) {
   const el = document.getElementById('island-toast');
@@ -74,10 +75,26 @@ function showToast(msg) {
 }
 
 function applyThemeAndAudio(state) {
-  document.documentElement.setAttribute('data-theme', state.theme || 'washi');
-  const ed = EDITIONS.find((e) => e.id === state.theme) || EDITIONS[0];
-  const meta = document.getElementById('theme-color-meta');
-  if (meta) meta.setAttribute('content', ed.themeColor);
+  const theme = state.theme || 'obsidian';
+  document.documentElement.setAttribute('data-theme', theme);
+  const ed = EDITIONS.find((e) => e.id === theme) || EDITIONS[0];
+
+  // Replace <meta name="theme-color"> node on first boot and every theme switch so iOS WebKit repaints status bar
+  const oldMeta = document.getElementById('theme-color-meta');
+  if (oldMeta && appliedThemeColor !== ed.themeColor) {
+    appliedThemeColor = ed.themeColor;
+    const freshMeta = document.createElement('meta');
+    freshMeta.name = 'theme-color';
+    freshMeta.id = 'theme-color-meta';
+    freshMeta.content = ed.themeColor;
+    oldMeta.replaceWith(freshMeta);
+  }
+  const statusMeta = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+  if (statusMeta) {
+    statusMeta.setAttribute('content', theme === 'alabaster' ? 'default' : 'black-translucent');
+  }
+  document.documentElement.style.backgroundColor = ed.themeColor;
+  document.body.style.backgroundColor = ed.themeColor;
   sound.setEnabled(state.soundEnabled);
 }
 

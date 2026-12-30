@@ -3,6 +3,18 @@
    Less, but better. Generous breathing room, one unmistakable focus.
    ========================================================================== */
 
+/* Seamless iOS Notch / Dynamic Island Status Bar Fill */
+.status-bar-shield {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--safe-top);
+  background: var(--bg-canvas);
+  z-index: 60;
+  pointer-events: none;
+}
+
 .app-shell {
   min-height: 100dvh;
   width: 100%;

@@ -200,7 +200,7 @@ export function parseSmartInput(rawText, cards = []) {
       || raw.match(/(\d+(?:,\d{3})*(?:\.\d{1,2})?)\s*(?:元|块|RMB)/i);
     if (currMatch) {
       amount = parseFloat(currMatch[1].replace(/,/g, ''));
-      matchedPriceToken = currMatch[0];
+      matchedPriceToken = currMatch[1];
     }
   }
 
