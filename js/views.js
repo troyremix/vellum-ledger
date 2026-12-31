@@ -1,10 +1,10 @@
-import { CATEGORIES, PAYMENTS, PLATFORMS, TYPES } from './constants.js?v=4.2';
+import { CATEGORIES, PAYMENTS, PLATFORMS, TYPES } from './constants.js?v=4.2.1';
 import {
   cents, yuan, netCents, netTotal, dayKey, monthKey, pad, installmentDate, installmentProgress, payoffMonth, stripPeriod
-} from './finance.js?v=4.2';
-import { icon, pattern } from './icons.js?v=4.2';
-import { itemParts } from './parser.js?v=4.2';
-import { computeMonthSummary, computeCardGraceInfo, computeInstallmentWaterfall } from './store.js?v=4.2';
+} from './finance.js?v=4.2.1';
+import { icon, pattern } from './icons.js?v=4.2.1';
+import { itemParts } from './parser.js?v=4.2.1';
+import { computeMonthSummary, computeCardGraceInfo, computeInstallmentWaterfall } from './store.js?v=4.2.1';
 
 export const esc = v => String(v ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')
   .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');

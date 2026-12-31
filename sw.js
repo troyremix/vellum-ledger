@@ -1,9 +1,9 @@
 // A release becomes active only when its entire shell is available.
-const VERSION = '4.2';
+const VERSION = '4.2.1';
 const PREFIX = 'vellum-ledger-v';
 const CACHE = PREFIX + VERSION;
 const assets = [
-  './index.html', './manifest.webmanifest?v=4.2',
+  './index.html', './manifest.webmanifest?v=4.2.1',
   ...['tokens', 'layout', 'components'].map(name => `./css/${name}.css?v=${VERSION}`),
   ...['app', 'backup', 'constants', 'database', 'finance', 'icons', 'parser', 'poster',
       'sheets', 'sound', 'store', 'views'].map(name => `./js/${name}.js?v=${VERSION}`),

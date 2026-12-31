@@ -84,7 +84,7 @@ def choose(p, field, value):
 
 
 def state(p):
-    return p.evaluate("async () => (await import('./js/store.js?v=4.2')).store.getState()")
+    return p.evaluate("async () => (await import('./js/store.js?v=4.2.1')).store.getState()")
 
 
 def test_record(browser):
@@ -656,7 +656,9 @@ def test_exports(browser):
     with p.expect_download() as automatic:
         act(p, "export-receipt-poster")
     assert automatic.value.path().read_bytes().startswith(b"\x89PNG")
-    drawn = " ".join(p.evaluate("window.drawn"))
+    labels = p.evaluate("window.drawn")
+    assert "耳机" in labels and "分期 · 第 2/12 期" in labels
+    drawn = " ".join(labels)
     assert "2027.01.15 · 自动记账" in drawn and "00:00" not in drawn and "扣款账户" not in drawn
     c.close()
 
@@ -694,7 +696,7 @@ def test_offline(browser):
         p.evaluate("navigator.serviceWorker.ready.then(() => true)")
         p.reload()
         p.wait_for_function("navigator.serviceWorker.controller !== null")
-        assert p.evaluate("caches.keys().then(keys=>keys.includes('vellum-ledger-v4.2'))")
+        assert p.evaluate("caches.keys().then(keys=>keys.includes('vellum-ledger-v4.2.1'))")
     finally:
         temp.shutdown()
         temp.server_close()

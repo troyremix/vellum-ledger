@@ -1,19 +1,19 @@
-import { APP_VERSION, EDITIONS, CATEGORIES, PLATFORMS, PAYMENTS } from './constants.js?v=4.2';
-import { sound } from './sound.js?v=4.2';
+import { APP_VERSION, EDITIONS, CATEGORIES, PLATFORMS, PAYMENTS } from './constants.js?v=4.2.1';
+import { sound } from './sound.js?v=4.2.1';
 import {
   dayKey, onDay, shiftMonth, stripPeriod, validMoney, netTotal,
   installmentProgress, installmentDate, dueInstallments, dueTotal
-} from './finance.js?v=4.2';
-import { store, computeMonthSummary, previewImport, refundable, newSchedule, revisedSchedule } from './store.js?v=4.2';
-import { database, legacyFile } from './database.js?v=4.2';
-import { parseBackup } from './backup.js?v=4.2';
-import { parseSmartInput, inferCategory, parseBillCSV, platformOf } from './parser.js?v=4.2';
-import { exportReceiptPoster, exportMonthlyPoster } from './poster.js?v=4.2';
+} from './finance.js?v=4.2.1';
+import { store, computeMonthSummary, previewImport, refundable, newSchedule, revisedSchedule } from './store.js?v=4.2.1';
+import { database, legacyFile } from './database.js?v=4.2.1';
+import { parseBackup } from './backup.js?v=4.2.1';
+import { parseSmartInput, inferCategory, parseBillCSV, platformOf } from './parser.js?v=4.2.1';
+import { exportReceiptPoster, exportMonthlyPoster } from './poster.js?v=4.2.1';
 import {
   esc, money, monthOf, header, dock, preview, searchResults, renderLedgerView,
   renderInsightsView, renderCreditView, planStatus
-} from './views.js?v=4.2';
-import { renderSheet, suggestions, draftNumbers, displayAmount, scheduleHint, draftScheduleHint } from './sheets.js?v=4.2';
+} from './views.js?v=4.2.1';
+import { renderSheet, suggestions, draftNumbers, displayAmount, scheduleHint, draftScheduleHint } from './sheets.js?v=4.2.1';
 
 const $ = id => document.getElementById(id);
 const sheet = $('sheet');

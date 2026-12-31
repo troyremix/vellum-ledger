@@ -1,16 +1,16 @@
-import { APP_VERSION, EDITIONS, CATEGORIES, PAYMENTS, PLATFORMS, TYPES } from './constants.js?v=4.2';
+import { APP_VERSION, EDITIONS, CATEGORIES, PAYMENTS, PLATFORMS, TYPES } from './constants.js?v=4.2.1';
 import {
   cents, yuan, dayKey, onDay, makePlan, periodAmount, installmentProgress, netTotal,
   installmentDate, dueInstallments, dueTotal
-} from './finance.js?v=4.2';
-import { safeEvalArithmetic } from './parser.js?v=4.2';
-import { backupInfo } from './backup.js?v=4.2';
-import { computeMonthSummary, refundable, newSchedule } from './store.js?v=4.2';
+} from './finance.js?v=4.2.1';
+import { safeEvalArithmetic } from './parser.js?v=4.2.1';
+import { backupInfo } from './backup.js?v=4.2.1';
+import { computeMonthSummary, refundable, newSchedule } from './store.js?v=4.2.1';
 import {
   esc, money, dayLabel, monthOf, monthLabel, searchResults, renderCalendar, timeOf,
   afterPeriod, installmentItem, planProgress, nextPayment
-} from './views.js?v=4.2';
-import { icon } from './icons.js?v=4.2';
+} from './views.js?v=4.2.1';
+import { icon } from './icons.js?v=4.2.1';
 
 const closeButton = `<button class="icon-btn close" data-action="close-modal" aria-label="关闭">${icon('close', 21)}</button>`;
 const options = (list, current) => Object.entries(list).map(([k, v]) =>

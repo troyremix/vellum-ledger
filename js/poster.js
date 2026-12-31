@@ -3,8 +3,9 @@
    Produces Xiaohongshu / iOS Share Sheet ready archival receipt posters
    ========================================================================== */
 
-import { CATEGORIES, PAYMENTS, PLATFORMS, TYPES } from './constants.js?v=4.2';
-import { dayKey, pad } from './finance.js?v=4.2';
+import { CATEGORIES, PAYMENTS, PLATFORMS, TYPES } from './constants.js?v=4.2.1';
+import { dayKey, pad } from './finance.js?v=4.2.1';
+import { installmentItem } from './views.js?v=4.2.1';
 
 const pigments = { credit: '#8273b9', wechat: '#38765d', alipay: '#517eaa', debit: '#c06951',
   huabei: '#ae7c3f', cash: '#85934f', other: '#61504e', unknown: '#88877f' };
@@ -109,8 +110,11 @@ export async function exportReceiptPoster(tx) {
 
   ctx.fillStyle = '#181715';
   ctx.font = '600 22px "Songti SC", "Noto Serif SC", Georgia, serif';
-  const titleText = tx.merchant.length > 14 ? tx.merchant.slice(0, 14) + '…' : tx.merchant;
-  ctx.fillText(titleText, W / 2, txY + 78);
+  // Keep the period in the stamp so even a long name cannot cut it off.
+  const item = tx.installmentMeta && installmentItem(tx);
+  const title = Array.from(item?.name ?? tx.merchant);
+  const titleText = title.length > 14 ? title.slice(0, 14).join('') + '…' : title.join('');
+  ctx.fillText(titleText, W / 2, txY + 78, txW - 46);
 
   ctx.font = '700 38px ui-monospace, Menlo, monospace';
   const prefix = ['income', 'refund'].includes(tx.type) ? '+¥' : '¥';
@@ -120,10 +124,10 @@ export async function exportReceiptPoster(tx) {
   ctx.save();
   ctx.translate(W / 2, txY + 162);
   ctx.rotate(-0.045);
-  const stampText = tx.installmentMeta
-    ? `INST ${String(tx.installmentMeta.current).padStart(2, '0')}/${String(tx.installmentMeta.total).padStart(2, '0')} · ${method}`
-    : `${TYPES[tx.type]} · ${method}`;
-  ctx.font = '700 10.5px ui-monospace, Menlo, monospace';
+  const meta = tx.installmentMeta;
+  const stampText = item?.payoff ? '分期 · 提前结清'
+    : meta ? `分期 · 第 ${meta.current}/${meta.total} 期` : `${TYPES[tx.type]} · ${method}`;
+  ctx.font = '700 11px ui-monospace, Menlo, monospace';
   const tw = ctx.measureText(stampText).width + 20;
   ctx.strokeStyle = '#E54D1A';
   ctx.lineWidth = 1.6;
