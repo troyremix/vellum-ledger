@@ -1,21 +1,25 @@
-import { APP_VERSION, EDITIONS, CATEGORIES, PLATFORMS, PAYMENTS } from './constants.js?v=4.2.1';
-import { sound } from './sound.js?v=4.2.1';
+import { APP_VERSION, EDITIONS, CATEGORIES, PLATFORMS, PAYMENTS } from './constants.js?v=4.3';
+import { sound } from './sound.js?v=4.3';
 import {
   dayKey, onDay, shiftMonth, stripPeriod, validMoney, netTotal,
   installmentProgress, installmentDate, dueInstallments, dueTotal
-} from './finance.js?v=4.2.1';
-import { store, computeMonthSummary, previewImport, refundable, newSchedule, revisedSchedule } from './store.js?v=4.2.1';
-import { database, legacyFile } from './database.js?v=4.2.1';
-import { parseBackup } from './backup.js?v=4.2.1';
-import { parseSmartInput, inferCategory, parseBillCSV, platformOf } from './parser.js?v=4.2.1';
-import { exportReceiptPoster, exportMonthlyPoster } from './poster.js?v=4.2.1';
+} from './finance.js?v=4.3';
+import { store, computeMonthSummary, previewImport, refundable, newSchedule, revisedSchedule } from './store.js?v=4.3';
+import { database, legacyFile } from './database.js?v=4.3';
+import { parseBackup } from './backup.js?v=4.3';
+import { parseSmartInput, purchaseCategory, isDelivery, parseBillCSV, platformOf } from './parser.js?v=4.3';
+import { exportReceiptPoster, exportMonthlyPoster } from './poster.js?v=4.3';
 import {
   esc, money, monthOf, header, dock, preview, searchResults, renderLedgerView,
   renderInsightsView, renderCreditView, planStatus
-} from './views.js?v=4.2.1';
-import { renderSheet, suggestions, draftNumbers, displayAmount, scheduleHint, draftScheduleHint } from './sheets.js?v=4.2.1';
+} from './views.js?v=4.3';
+import { renderSheet, suggestions, draftNumbers, displayAmount, scheduleHint, draftScheduleHint } from './sheets.js?v=4.3';
 
 const $ = id => document.getElementById(id);
+const iosHome = window.top === window && (navigator.standalone === true ||
+  (matchMedia('(display-mode: standalone)').matches && CSS.supports('-webkit-touch-callout', 'none')));
+document.documentElement.classList.toggle('ios-home', iosHome);
+const scroller = iosHome ? document.querySelector('.app-shell') : window;
 const sheet = $('sheet');
 const panel = $('sheet-panel');
 const notice = $('island-toast');
@@ -30,9 +34,21 @@ let draft, toastTimer, opener, modalRevision, busy = false, ready = false;
 let keyboardHeight = 0;
 let savedSearch = false;
 let syncing, syncQueued = false;
+let audioPending = false;
 
 function soundEffect(method, arg) {
-  try { sound[method](arg); } catch { /* Audio support is optional. */ }
+  if (!sound.enabled || document.hidden || audioPending) return;
+  const play = () => {
+    try { sound[method](arg); } catch { /* Audio support is optional. */ }
+  };
+  if (sound.ctx) return play();
+  // Starting Web Audio for the first time can block the main thread. Let
+  // the first digit or the committed totals paint before opening the device.
+  audioPending = true;
+  requestAnimationFrame(() => setTimeout(() => {
+    audioPending = false;
+    if (!document.hidden && sound.enabled) play();
+  }, 0));
 }
 
 function toast(text, undo = false, backup = false) {
@@ -57,8 +73,9 @@ function updateTheme() {
   const ed = EDITIONS.find(e => e.id === theme);
   document.documentElement.dataset.theme = ed.id;
   $('theme-color-meta').content = ed.themeColor;
-  document.querySelector('[name="apple-mobile-web-app-status-bar-style"]').content =
-    theme === 'alabaster' ? 'default' : 'black-translucent';
+  const status = document.querySelector('[name="apple-mobile-web-app-status-bar-style"]');
+  const style = theme === 'alabaster' ? 'default' : 'black-translucent';
+  if (status.content !== style) status.content = style;
   sound.setEnabled(soundEnabled);
 }
 
@@ -82,7 +99,7 @@ function render(keepPosition = false) {
   const editing = active?.id === 'smart-capture-input';
   const caret = editing && active.selectionStart;
   updateTheme();
-  $('top-bar').innerHTML = header();
+  $('top-bar').innerHTML = header(ui);
   $('dock').hidden = false;
   $('dock').innerHTML = dock(ui);
   const view = { ledger: renderLedgerView, insights: renderInsightsView, credit: renderCreditView }[ui.tab];
@@ -92,7 +109,7 @@ function render(keepPosition = false) {
     input.focus({ preventScroll: true });
     input.setSelectionRange(caret, caret);
   }
-  if (!keepPosition) window.scrollTo(0, 0);
+  if (!keepPosition) scroller.scrollTo(0, 0);
 }
 
 function drawSheet(keep = false) {
@@ -145,7 +162,7 @@ function adjustViewport() {
   if (!vv) return;
   keyboardHeight = window.innerHeight - vv.height;
   sheet.style.setProperty('--available', vv.height + 'px');
-  sheet.style.setProperty('--bottom', Math.max(0, keyboardHeight - vv.offsetTop) + 'px');
+  sheet.style.setProperty('--keyboard-lift', Math.max(0, keyboardHeight - vv.offsetTop) + 'px');
   sheet.classList.toggle('typing', keyboardHeight > 120);
 }
 
@@ -238,10 +255,12 @@ function keypress(key) {
 
 function changeName(name) {
   draft.merchant = name;
-  if (!draft.categoryFixed && draft.type === 'expense') draft.category = inferCategory(name);
+  if (!draft.categoryFixed && draft.type === 'expense') draft.category = purchaseCategory(name);
   if (!draft.platformFixed) draft.platform = platformOf(name);
-  if (!draft.deliveryFixed) draft.delivery = /外卖|闪购/.test(name) && !/到店|打车|自提/.test(name);
-  if ($('cat-select-btn')) $('cat-select-btn').textContent = CATEGORIES[draft.category];
+  if (!draft.deliveryFixed) draft.delivery = isDelivery(name);
+  if ($('cat-select-btn')) {
+    $('cat-select-btn').querySelector('span').textContent = !draft.categoryFixed && !name ? '分类' : CATEGORIES[draft.category];
+  }
   $('suggestions').innerHTML = suggestions(store.state, draft);
 }
 
@@ -250,13 +269,13 @@ function choose(field, value) {
     case 'type':
       draft.type = value;
       draft.categoryFixed = false;
-      draft.category = ['income', 'transfer'].includes(value) ? value : inferCategory(draft.merchant);
+      draft.category = ['income', 'transfer'].includes(value) ? value : purchaseCategory(draft.merchant);
       if (value !== 'expense') draft.isInst = false;
       break;
     case 'category':
       draft.category = value;
       draft.categoryFixed = true;
-      if (!draft.deliveryFixed) draft.delivery = value === 'delivery' || /外卖|闪购/.test(draft.merchant);
+      if (!draft.deliveryFixed) draft.delivery = value === 'delivery' || isDelivery(draft.merchant);
       draft.panel = '';
       break;
     case 'payment':
@@ -296,13 +315,13 @@ function afterSave(tx, edited, capture) {
   closeSheet();
   navigate(dayKey(new Date(tx.date)));
   ui.tab = 'ledger';
-  soundEffect('playStamp');
   render();
   const title = tx.installmentId ? stripPeriod(tx.merchant) : tx.merchant;
   const name = title.length > 16 ? title.slice(0, 15) + '…' : title;
   const action = edited ? '已修改' : tx.type === 'refund' ? '已记退款' : '已记下';
   const plan = tx.installmentId && store.state.installments.find(p => p.id === tx.installmentId);
   toast(`${name} ${money(tx.amount, ui.mask)} · ${plan && !edited ? planStatus(installmentProgress(plan)) : action}`, true);
+  soundEffect('playStamp');
 }
 
 // Backfill on first setup is an explicit decision. Once enabled, subsequent
@@ -490,6 +509,7 @@ async function action(a) {
     case 'suggest':
       changeName(data.name);
       $('draft-merchant-input').value = data.name;
+      $('suggestions').replaceChildren();
       panel.focus();
       return;
     case 'choose': return choose(data.field, data.value);

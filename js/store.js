@@ -1,9 +1,9 @@
-import { createCleanState, PAYMENTS, PLATFORMS, EDITIONS, TYPES } from './constants.js?v=4.2.1';
-import { parseBackup, requireValue, validateCard, validateTransaction } from './backup.js?v=4.2.1';
+import { createCleanState, PAYMENTS, PLATFORMS, EDITIONS, TYPES } from './constants.js?v=4.3';
+import { parseBackup, requireValue, validateCard, validateTransaction } from './backup.js?v=4.3';
 import {
   cents, yuan, dayKey, monthKey, validMoney, shiftMonth, periodAmount, pendingInMonth,
   remainingAmount, makePlan, netCents, pad, stripPeriod, dueInstallments
-} from './finance.js?v=4.2.1';
+} from './finance.js?v=4.3';
 
 const uid = prefix => prefix + '-' + crypto.randomUUID();
 const find = (list, id) => {

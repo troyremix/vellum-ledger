@@ -1,16 +1,16 @@
-import { APP_VERSION, EDITIONS, CATEGORIES, PAYMENTS, PLATFORMS, TYPES } from './constants.js?v=4.2.1';
+import { APP_VERSION, EDITIONS, CATEGORIES, PAYMENTS, PLATFORMS, TYPES } from './constants.js?v=4.3';
 import {
   cents, yuan, dayKey, onDay, makePlan, periodAmount, installmentProgress, netTotal,
   installmentDate, dueInstallments, dueTotal
-} from './finance.js?v=4.2.1';
-import { safeEvalArithmetic } from './parser.js?v=4.2.1';
-import { backupInfo } from './backup.js?v=4.2.1';
-import { computeMonthSummary, refundable, newSchedule } from './store.js?v=4.2.1';
+} from './finance.js?v=4.3';
+import { safeEvalArithmetic, itemParts, platformOf } from './parser.js?v=4.3';
+import { backupInfo } from './backup.js?v=4.3';
+import { computeMonthSummary, refundable, newSchedule } from './store.js?v=4.3';
 import {
   esc, money, dayLabel, monthOf, monthLabel, searchResults, renderCalendar, timeOf,
   afterPeriod, installmentItem, planProgress, nextPayment
-} from './views.js?v=4.2.1';
-import { icon } from './icons.js?v=4.2.1';
+} from './views.js?v=4.3';
+import { icon } from './icons.js?v=4.3';
 
 const closeButton = `<button class="icon-btn close" data-action="close-modal" aria-label="关闭">${icon('close', 21)}</button>`;
 const options = (list, current) => Object.entries(list).map(([k, v]) =>
@@ -59,25 +59,39 @@ function recentItems(rows) {
   const names = new Map();
   for (const t of rows) {
     if (t.type !== 'expense' || t.installmentId || t.merchant === '日常消费' || t.merchant.length > 26) continue;
-    const title = t.platform && !t.merchant.includes(PLATFORMS[t.platform])
-      ? PLATFORMS[t.platform] + ' ' + t.merchant : t.merchant;
+    const { shop, item, platform } = itemParts(t);
+    const prefix = t.platform === 'meituan' && t.delivery ? '美团外卖' : platform;
+    const title = prefix && platformOf(t.merchant) !== t.platform ? prefix + ' ' + t.merchant : t.merchant;
+    const key = JSON.stringify([prefix, shop, item]);
     const time = Date.parse(t.date);
-    if (!names.has(title) || time > names.get(title)) names.set(title, time);
+    const prior = names.get(key);
+    names.set(key, {
+      title: prior?.time > time ? prior.title : title, item,
+      count: (prior?.count || 0) + 1, time: Math.max(time, prior?.time ?? time)
+    });
   }
-  const recentNames = [...names].sort((a, b) => b[1] - a[1]).map(([name]) => name);
-  recent.set(rows, recentNames);
-  return recentNames;
+  const sorted = [...names.values()].sort((a, b) => b.time - a.time);
+  // One-off purchases can be searched, but do not displace repeat purchases.
+  const common = sorted.filter(t => t.count > 1).sort((a, b) => b.count - a.count).slice(0, 3);
+  const index = { sorted, common };
+  recent.set(rows, index);
+  return index;
 }
 
 export function suggestions(state, d) {
-  if (d.type !== 'expense' || d.editId || d.isInst) return '';
+  if (d.type !== 'expense' || d.editId || d.isInst || d.panel) return '';
   const query = d.merchant.trim().toLowerCase();
-  const names = [];
-  for (const title of recentItems(state.transactions)) {
-    if (title.toLowerCase().includes(query) && title !== d.merchant) names.push(title);
-    if (names.length === 4) break;
+  const { common, sorted } = recentItems(state.transactions);
+  const matches = [];
+  for (const t of query ? sorted : common) {
+    if (t.title.toLowerCase().includes(query) && t.title !== d.merchant) matches.push(t);
+    if (matches.length >= 4) break;
   }
-  return names.map(name => `<button data-action="suggest" data-name="${esc(name)}">${esc(name)}</button>`).join('');
+  if (!matches.length) return '';
+  return (query ? '' : '<span>常记</span>') + matches.map(({ item, title }) => {
+    const short = !query && matches.filter(t => t.item === item).length === 1;
+    return `<button data-action="suggest" aria-label="${esc(title)}" data-name="${esc(title)}">${esc(short ? item : title)}</button>`;
+  }).join('');
 }
 
 function choices(list, key, value) {
@@ -165,7 +179,8 @@ function extras(d, state) {
 export function renderKeypadSheet(state, d) {
   const v = displayAmount(d);
   const paneButton = (panel, label, id = '') => `<button class="chip" ${id ? `id="${id}"` : ''}
-    data-action="panel" data-panel="${panel}" aria-expanded="${d.panel === panel}">${label}</button>`;
+    data-action="panel" data-panel="${panel}" aria-expanded="${d.panel === panel}">
+    ${icon(({ category: 'grid', payment: 'card', more: 'dots' })[panel], 16)}<span>${label}</span></button>`;
   const keys = ['7','8','9','BACK','4','5','6','-','1','2','3','+','.','0'];
   const locked = d.refundOf || d.installmentId;
   const type = locked || !['income', 'expense'].includes(d.type) ? `<b>${TYPES[d.type]}${d.editId ? ' · 修改' : ''}</b>` :
@@ -183,17 +198,17 @@ export function renderKeypadSheet(state, d) {
         <button class="link" id="clear-amount" data-action="clear-amount" ${d.expr ? '' : 'hidden'}>清空</button>
       </div>
       <div id="pad-amount" aria-live="polite">${v.html}</div>
-      <div class="between name-line">
+      <div class="between name-line">${icon('pencil', 18)}
         <input type="text" id="draft-merchant-input" aria-label="品名或店名" autocomplete="off"
           maxlength="120" enterkeyhint="done" placeholder="买了什么？" value="${esc(d.merchant)}">
         <button data-action="toggle-keyboard" aria-label="切换文字键盘" class="icon-btn">${icon('keyboard',22)}</button>
       </div>
-      <div id="suggestions" class="row"></div>
+      <div id="suggestions" class="row">${suggestions(state, d)}</div>
     </div>
     <div class="row pad-chips">
-      ${['expense','refund'].includes(d.type) ? paneButton('category', CATEGORIES[d.category], 'cat-select-btn') : ''}
-      ${paneButton('payment', d.payment === 'unknown' ? '＋ 支付方式' : PAYMENTS[d.payment])}
-      ${paneButton('more', d.isInst ? '分期 ···' : '更多 ···')}
+      ${['expense','refund'].includes(d.type) ? paneButton('category', d.category === 'other' && !d.categoryFixed && !d.merchant ? '分类' : CATEGORIES[d.category], 'cat-select-btn') : ''}
+      ${paneButton('payment', d.payment === 'unknown' ? '支付方式' : PAYMENTS[d.payment])}
+      ${paneButton('more', d.isInst ? '分期' : '更多')}
     </div>
     <div class="extra-scroll ${d.isInst && d.panel === 'more' ? 'plan-fields' : ''}" data-options="${d.panel}" ${d.panel ? '' : 'hidden'}>${extras(d, state)}</div>
     <div class="key-grid">
@@ -326,7 +341,7 @@ export function renderSheet(state, ui, draft, hasBackup) {
       <input type="search" id="query" class="block" placeholder="搜品名、商家、金额或支付方式" aria-label="搜索条件" value="${esc(ui.query)}">
       <div id="results">${searchResults(state, ui)}</div>`);
     case 'calendar': return sheet('选择日期', `
-      ${renderCalendar(state, ui.cursor, ui.date)}
+      ${renderCalendar(state, ui.cursor, ui.date, ui.mask)}
       <p class="muted">点日期查看当日流水。补记时会沿用所选日期。</p>`);
     case 'budget': {
       const s = computeMonthSummary(state, ui.year, ui.month);

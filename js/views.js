@@ -1,14 +1,15 @@
-import { CATEGORIES, PAYMENTS, PLATFORMS, TYPES } from './constants.js?v=4.2.1';
+import { CATEGORIES, PAYMENTS, PLATFORMS, TYPES } from './constants.js?v=4.3';
 import {
   cents, yuan, netCents, netTotal, dayKey, monthKey, pad, installmentDate, installmentProgress, payoffMonth, stripPeriod
-} from './finance.js?v=4.2.1';
-import { icon, pattern } from './icons.js?v=4.2.1';
-import { itemParts } from './parser.js?v=4.2.1';
-import { computeMonthSummary, computeCardGraceInfo, computeInstallmentWaterfall } from './store.js?v=4.2.1';
+} from './finance.js?v=4.3';
+import { icon, productIcon } from './icons.js?v=4.3';
+import { itemParts } from './parser.js?v=4.3';
+import { computeMonthSummary, computeCardGraceInfo, computeInstallmentWaterfall } from './store.js?v=4.3';
 
 export const esc = v => String(v ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')
   .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 const fmt = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const compact = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumSignificantDigits: 2, useGrouping: false });
 export const formatMoney = n => fmt.format(n);
 export const money = (n, hide = false) => hide ? '••••' : `${n < 0 ? '−' : ''}¥${formatMoney(Math.abs(n))}`;
 export const timeOf = dt => `${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
@@ -25,11 +26,15 @@ export function dayLabel(day) {
   return (year === new Date().getFullYear() ? '' : year + '年') + month + '月' + d + '日';
 }
 
-export function header() {
+export function header(ui) {
+  const dt = new Date(ui.date + 'T12:00:00');
+  const label = `${dt.getMonth() + 1} 月 ${dt.getDate()} 日`;
+  const date = ui.tab === 'ledger' ? `<button class="hero-date row" data-action="calendar">
+    ${label}<span>周${'日一二三四五六'[dt.getDay()]}</span>${icon('down', 14)}</button>` : '';
   return `<div class="between header-inner">
     <h1><button class="brand row" data-action="today" aria-label="素笺，回到今天">
-      <span class="seal">${icon('slip')}</span>素笺
-    </button></h1>
+      <span class="seal">${icon('logo', 28)}</span>素笺
+    </button></h1>${date}
     <div class="row">
       <button class="icon-btn" aria-label="搜索账单" data-action="search">${icon('search', 21)}</button>
       <button class="icon-btn" aria-label="设置" data-action="open-settings">${icon('gear', 22)}</button>
@@ -40,14 +45,14 @@ export function header() {
 export function dock(ui) {
   const tab = (key, label, symbol) =>
     `<button data-nav-tab="${key}" class="dock-tab row" ${ui.tab === key ? 'aria-current="page"' : ''}>
-      ${icon(symbol)}${label}</button>`;
+      ${icon(key === 'ledger' && ui.tab === key ? 'ledger' : symbol, 23)}<span>${label}</span></button>`;
   return `<nav class="dock-bar between" aria-label="主导航">
-    ${tab('ledger', '账本', 'slip')}${tab('insights', '统计', 'insight')}${tab('credit', '分期', 'card')}
+    ${tab('ledger', '账本', 'book')}${tab('insights', '统计', 'trend')}${tab('credit', '分期', 'card')}
     <button class="dock-fab row primary" data-action="open-keypad">${icon('plus')}记一笔</button>
   </nav>`;
 }
 
-export function renderCalendar(state, ym, selected) {
+export function renderCalendar(state, ym, selected, hide = false) {
   const [y, m] = ym.split('-').map(Number);
   const s = computeMonthSummary(state, y, m - 1);
   const leading = new Date(y, m - 1, 1).getDay();
@@ -56,7 +61,7 @@ export function renderCalendar(state, ym, selected) {
     const n = i + 1;
     const day = ym + '-' + pad(n);
     const spend = s.byDay[n] || 0;
-    const size = spend ? 4 + 8 * Math.sqrt(Math.abs(spend) / max) : 0;
+    const size = !hide && spend ? 4 + 8 * Math.sqrt(Math.abs(spend) / max) : 0;
     return `<button data-action="select-day" data-day="${day}" aria-pressed="${day === selected}"
       class="calendar-cell ${day === dayKey() ? 'today' : ''}" aria-label="${m}月${n}日">
       ${n}<span class="cal-dot" style="--dot:${size}px"></span></button>`;
@@ -83,19 +88,19 @@ function hero(s, ui) {
   const [whole, decimals] = formatMoney(Math.abs(sum)).split('.');
   const isToday = ui.date === dayKey();
   const month = monthOf(ui) === nowYM() ? '本月' : `${ui.year} 年 ${ui.month + 1} 月`;
-  const caption = `${dt.getMonth() + 1} 月 ${dt.getDate()} 日 · 周${'日一二三四五六'[dt.getDay()]}`;
   const amount = ui.mask ? '••••' : `<i>${sum < 0 ? '−' : ''}¥</i>${whole}<em>.${decimals}</em>`;
-  return `<section class="hero" aria-label="支出概览">${pattern}
+  const size = ui.mask ? '' : whole.length > 8 ? 'long' : whole.length > 3 ? 'medium' : '';
+  const crowded = !ui.mask && (Math.abs(s.expense) >= 100000 || Math.abs(sum) >= 10000 || monthOf(ui) !== nowYM());
+  return `<section class="hero${crowded ? ' crowded' : ''}" aria-label="支出概览"><div class="shore" aria-hidden="true"></div>
     <div class="between">
       <button class="hero-label row" data-action="toggle-mask" aria-label="${isToday ? '今日支出' : '当日支出'}，${ui.mask ? '显示' : '隐藏'}账本金额">
         ${isToday ? '今日支出' : '当日支出'}${icon(ui.mask ? 'eyeOff' : 'eye', 17)}
       </button>
-      <button class="hero-date" data-action="calendar">${caption}</button>
     </div>
-    <button data-action="toggle-day" class="hero-total ${whole.length > 8 ? 'long' : ''}" aria-pressed="${ui.dayOnly}">${amount}</button>
+    <button data-action="toggle-day" class="hero-total ${size}" aria-pressed="${ui.dayOnly}" title="只看当日流水">${amount}</button>
     <button data-action="calendar" class="hero-month between">
-      <span class="row">${month}支出 ${icon('down', 15)}</span>
-      <strong>${money(s.expense, ui.mask)}</strong>
+      <span>${month}支出</span>
+      <strong>${money(s.expense, ui.mask)}</strong>${icon('right', 15)}
     </button>
   </section>`;
 }
@@ -125,10 +130,10 @@ export function preview(parsed, raw, date) {
 
 function quickBar(ui) {
   return `<section id="quick-bar">
-    <div class="quick row">${icon('pencil', 18)}
+    <div class="quick row"><span class="quick-pen">${icon('pencil', 18)}</span>
       <input id="smart-capture-input" autocomplete="off" aria-label="一句话速记" maxlength="4096"
-        placeholder="速记\u30008.5 罗森 饭团" enterkeyhint="done" value="${esc(ui.captureText)}">
-      <button class="link" data-action="paste-clipboard">粘贴</button>
+        placeholder="速记  8.5 罗森饭团" enterkeyhint="done" value="${esc(ui.captureText)}">
+      <button class="link" data-action="paste-clipboard">${icon('paste', 16)}粘贴</button>
     </div>
     <div id="quick-preview" aria-live="polite">${preview(ui.capturePreview, ui.captureText, ui.date)}</div>
   </section>`;
@@ -136,10 +141,14 @@ function quickBar(ui) {
 
 function glyph(t) {
   if (t.type !== 'expense') return t.type === 'income' ? 'wallet' : t.type;
+  if (/牛奶|鲜奶|酸奶/.test(t.merchant) && !/咖啡|拿铁/.test(t.merchant)) return 'milk';
+  if (t.merchant.includes('耳机')) return 'headphones';
+  if (t.merchant.includes('显示器')) return 'screen';
+  if (t.merchant.includes('鼠标')) return 'mouse';
   if (t.merchant.includes('饭团')) return 'rice';
   if (t.category === 'coffee' || /咖啡|美式|拿铁/.test(t.merchant)) return 'coffee';
   if (/麦当劳|肯德基|汉堡/.test(t.merchant)) return 'burger';
-  return ({ dining: 'bowl', delivery: 'bowl', grocery: 'bag', shopping: 'bag', transport: 'car',
+  return ({ dining: 'bowl', delivery: 'delivery', grocery: 'basket', shopping: 'bag', transport: 'car',
     health: 'health', living: 'home', entertainment: 'film' })[t.category] || 'slip';
 }
 
@@ -182,7 +191,8 @@ export function txRow(tx, hide = false, showDay = false, plan) {
   const sign = tx.type === 'expense' ? '−' : tx.type === 'transfer' ? '' : '+';
   const meta = tx.installmentMeta;
   const tag = tx.type !== 'expense' ? TYPES[tx.type] : meta ? '分期' : '';
-  const details = [tag, who || (!tag && CATEGORIES[tx.category]), showDay && dayLabel(dayKey(when)),
+  const details = [tag, who || (!tag && CATEGORIES[tx.category]),
+    !plan && tx.payment !== 'unknown' && PAYMENTS[tx.payment], showDay && dayLabel(dayKey(when)),
     tx.source === 'installment-auto' ? '自动记账' : timeOf(when)];
   const amount = `<strong class="tx-money ${tx.type} ${tx.amount >= 1000000 ? 'wide' : ''}">${hide ? '••••' : sign + formatMoney(tx.amount)}</strong>`;
   if (plan) {
@@ -199,8 +209,8 @@ export function txRow(tx, hide = false, showDay = false, plan) {
   }
   const symbol = glyph(tx);
   return `<button class="tx-card row" data-action="inspect-tx" data-tx-id="${tx.id}">
-    <span class="glyph ${symbol}">${icon(symbol, 21)}</span>
-    <span class="tx-copy"><b>${esc(item)}</b><small>${esc(details.filter(Boolean).join('\u3000'))}</small></span>
+    <span class="glyph ${symbol}">${productIcon(symbol)}</span>
+    <span class="tx-copy"><b>${esc(item)}</b><small>${esc(details.filter(Boolean).join(' · '))}</small></span>
     ${amount}
   </button>`;
 }
@@ -235,8 +245,8 @@ function ledgerList(s, ui, plans) {
   return caption + ([...groups.entries()].map(([day, list]) => {
     const noSubtotal = day === ui.date && !ui.filter;
     return `<section class="day-group">
-      <div class="between day-title"><h2>${dayLabel(day)}</h2>
-      <span>${list.length} 笔${noSubtotal ? '' : '\u3000' + money(netTotal(list), ui.mask)}</span></div>
+      <div class="between day-title"><h2>${dayLabel(day)}</h2><span>${list.length} 笔</span>
+      ${noSubtotal ? '' : `<strong>${money(netTotal(list), ui.mask)}</strong>`}</div>
       ${list.map(t => txRow(t, ui.mask, false, plans.get(t.installmentId))).join('')}
     </section>`;
   }).join('') || empty);
@@ -280,12 +290,14 @@ function planNotice(plans, s, ui) {
       ? '本月待记 ' + money(s.remainingUnbookedInst, ui.mask)
       : nextLabel(first.nextYm) + ' · ' + money(yuan(next), ui.mask);
   return `<button class="plan-notice" data-action="credit">
-    <span class="between">
-      <b class="row">${icon('card', 17)}分期${active.length > 1 ? ' · 共 ' + active.length + ' 笔' : ''}</b>
-      <span class="row">${reminder} ${icon('right', 15)}</span>
+    <span class="plan-symbol">${icon('card', 20)}</span>
+    <span class="plan-blurb"><span class="row plan-reminder">
+      <span>分期${active.length > 2 ? ' · ' + active.length + ' 笔' : ''}</span>
+      <span>${reminder}</span>
     </span>
-    <span class="plan-peek">${active.slice(0, 2).map(p =>
-      `<span class="between"><span>${esc(p.title)}</span><b>${planStatus(p)}</b></span>`).join('')}</span>
+    <span class="plan-peek${active.length > 1 && first.title.length + active[1].title.length > 7 ? ' long' : ''}">${active.slice(0, 2).map(p =>
+      `<span class="between"><span>${esc(p.title)}</span><b>${planStatus(p)}</b></span>`).join('')}</span></span>
+    ${icon('right', 16)}
   </button>`;
 }
 
@@ -293,10 +305,10 @@ export function renderLedgerView(state, ui) {
   const s = computeMonthSummary(state, ui.year, ui.month);
   const plans = plansById(state);
   return `<div class="ledger-grid">
-    <div class="overview">${hero(s, ui)}${notices(s, ui)}${planNotice(plans, s, ui)}
-      <aside class="tablet-calendar">${renderCalendar(state, monthOf(ui), ui.date)}</aside>
+    <div class="overview">${hero(s, ui)}${notices(s, ui)}
+      <aside class="tablet-calendar">${renderCalendar(state, monthOf(ui), ui.date, ui.mask)}</aside>
     </div>
-    <div class="journal">${quickBar(ui)}${ledgerList(s, ui, plans)}</div>
+    <div class="journal">${quickBar(ui)}${planNotice(plans, s, ui)}${ledgerList(s, ui, plans)}</div>
   </div>`;
 }
 
@@ -333,11 +345,17 @@ function rankedRows(txs, ui) {
   }
   const sorted = [...groups.values()].sort((a, b) => b.total - a.total);
   const max = Math.max(1, ...sorted.map(x => x.total));
-  return sorted.map(g => `<button class="rank" data-action="filter" data-group="${group}" data-value="${esc(g.key)}" data-label="${esc(g.label)}">
-    <span class="between"><span>${esc(g.label)} <small>${g.count} 笔</small></span>
-      <b>${money(yuan(g.total), ui.mask)}</b></span>
-    <span class="meter"><i style="width:${Math.max(0, g.total) / max * 100}%"></i></span>
-  </button>`).join('') || '<p class="muted">这个月还没有相关记录。</p>';
+  return sorted.map(g => {
+    const symbol = glyph({ category: g.key, merchant: '', type: 'expense' });
+    return `<button class="rank row" data-action="filter" data-group="${group}" data-value="${esc(g.key)}" data-label="${esc(g.label)}">
+      ${group === 'category' ? `<span class="glyph ${symbol}">${productIcon(symbol)}</span>` : ''}
+      <span class="rank-info">
+        <span class="between"><span>${esc(g.label)} <small>${g.count} 笔</small></span>
+          <b>${money(yuan(g.total), ui.mask)}</b></span>
+        ${ui.mask ? '' : `<span class="meter"><i style="width:${Math.max(0, g.total) / max * 100}%"></i></span>`}
+      </span>
+    </button>`;
+  }).join('') || '<p class="muted">这个月还没有相关记录。</p>';
 }
 
 function frequent(txs, ui) {
@@ -352,38 +370,89 @@ function frequent(txs, ui) {
   }).join('');
 }
 
+// Read the two monthly summaries already used for comparison. A local calendar
+// date (not a 24-hour offset) keeps the seven entries aligned across DST.
+function spendingWeek(s, prior, ui, end, current) {
+  if (ui.mask) return '';
+  const entries = Array.from({ length: 7 }, (_, i) => {
+    const dt = new Date(ui.year, ui.month, end - 6 + i);
+    const summary = dt.getMonth() === ui.month ? s : prior;
+    const amount = summary.byDay[dt.getDate()] || 0;
+    const day = dayKey(dt);
+    const date = day === dayKey() ? '今天' : dt.getDate() === 1 || (!i && summary === prior)
+      ? (dt.getMonth() + 1) + '/' + dt.getDate() : dt.getDate() + '日';
+    return { date, day, amount };
+  });
+  const values = entries.map(d => d.amount);
+  const refunds = Math.max(0, -Math.min(...values));
+  const range = Math.max(0, ...values) + refunds;
+  if (!range) return '';
+  const total = yuan(values.reduce((sum, n) => sum + cents(n), 0));
+  return `<section class="card week-stats">
+    <div class="between"><h2>${current ? '近 7 天' : '月末 7 天'}</h2><span>净支出 ${money(total)}</span></div>
+    <div class="week-chart" style="--zero:${100 * refunds / range}%">
+      ${entries.map(({ day, date, amount }) => {
+        const value = Math.abs(amount);
+        const label = value >= 9999.5 ? compact.format(value) : value >= 1000 ? String(Math.round(value)) : value ? String(value) : '–';
+        return `<button data-action="select-day" data-day="${day}" title="${dayLabel(day)} · ${money(amount)}"
+          class="week-day${amount < 0 ? ' negative' : ''}${day === dayKey() ? ' today' : ''}">
+          <span class="week-plot" aria-hidden="true" style="--height:${100 * value / range}%">
+            <span>${amount < 0 ? '−' : ''}${label}</span>${value ? '<i></i>' : ''}
+          </span>${date}<span class="sr-only">，净支出 ${money(amount)}，查看流水</span>
+        </button>`;
+      }).join('')}
+    </div>
+  </section>`;
+}
+
 export function renderInsightsView(state, ui) {
   const s = computeMonthSummary(state, ui.year, ui.month);
   const prev = new Date(ui.year, ui.month - 1, 1);
   const prior = computeMonthSummary(state, prev.getFullYear(), prev.getMonth());
   const highlights = frequent(s.txs, ui);
-  const days = monthOf(ui) === nowYM() ? new Date().getDate() : s.daysInMonth;
-  const through = monthOf(ui) === nowYM() ? days : prior.daysInMonth;
+  const current = monthOf(ui) === nowYM();
+  const days = current ? new Date().getDate() : s.daysInMonth;
+  const through = current ? days : prior.daysInMonth;
   const then = prior.txs.filter(t => new Date(t.date).getDate() <= through);
-  const diff = s.expense - netTotal(then);
+  const diff = yuan(cents(s.expense) - cents(netTotal(then)));
+  const basis = current ? '上月同期' : '上月';
+  const change = diff ? `比${basis}${diff > 0 ? '多' : '少'} ${money(Math.abs(diff))}` : '与' + basis + '持平';
   return `<div class="stats-grid"><div class="stack">
-    <section class="card insight-summary">
+    <section class="insight-summary">
       <div class="between">
         <button class="row month-name" data-action="calendar">${monthLabel(monthOf(ui))} ${icon('down', 16)}</button>
         <button data-action="export-monthly-poster" class="link">保存手账图</button>
       </div>
-      <p class="muted">净支出 · 退款按退款日冲减</p>
-      <strong class="stat-total">${money(s.expense, ui.mask)}</strong>
-      ${then.length ? `<p class="muted">比上月${monthOf(ui) === nowYM() ? '同期' : ''}${diff > 0 ? '多' : '少'} ${money(Math.abs(diff), ui.mask)}</p>` : ''}
-      <div class="between daily"><span>日均 ${money(s.expense / days, ui.mask)}</span><span>收入 ${money(s.income, ui.mask)}</span></div>
-      ${s.budget ? `<div class="meter"><i style="width:${Math.max(0, Math.min(100, s.spentPct))}%"></i></div>${notices(s, { ...ui, date: dayKey() })}` : '<button class="link" data-action="open-budget">设置月预算</button>'}
+      <div class="between month-sum">
+        <div>
+          <button class="hero-label row" data-action="toggle-mask" aria-label="净支出，${ui.mask ? '显示' : '隐藏'}账本金额">
+            净支出${icon(ui.mask ? 'eyeOff' : 'eye', 17)}
+          </button>
+          <strong class="stat-total">${money(s.expense, ui.mask)}</strong>
+        </div>
+        <div class="daily">
+          <span class="between">日均 <b>${money(s.expense / days, ui.mask)}</b></span>
+          <span class="between">收入 <b>${money(s.income, ui.mask)}</b></span>
+        </div>
+      </div>
+      ${s.txs.some(t => t.type === 'refund') ? '<small>退款已按退款日冲减</small>' : ''}
+      ${then.length && !ui.mask ? `<small>${change}</small>` : ''}
+      ${s.budget && !ui.mask ? `<div class="meter"><i style="width:${Math.max(0, Math.min(100, s.spentPct))}%"></i></div>` : ''}
+      ${notices(s, { ...ui, date: dayKey() })}
     </section>
-    <section class="card">
-      <div class="between"><h2>消费分布</h2><button class="link" data-action="credit">分期与卡片 ${icon('right', 15)}</button></div>
+    ${spendingWeek(s, prior, ui, days, current)}
+    <section class="distribution">
+      <div class="between"><h2>消费分布</h2>${s.budget ? '' : '<button class="link" data-action="open-budget">设置月预算</button>'}</div>
       <div class="seg breakdown">${Object.entries(breakdowns).map(([key, label]) => `<button data-action="breakdown"
         data-group="${key}" aria-pressed="${key === ui.breakdown}">${label}</button>`).join('')}</div>
       ${rankedRows(s.txs, ui)}
       ${['shop', 'platform'].includes(ui.breakdown) ? '<small>仅统计识别到的商家或下单平台。</small>' : ''}
       ${ui.breakdown === 'funding' ? '<small>优先按实际扣款账户统计，未指定时按支付方式归类。</small>' : ''}
+      <button class="between credit-link" data-action="credit"><span class="row">${icon('card', 19)}分期与卡片</span>${icon('right', 16)}</button>
     </section>
   </div><div class="stack">
     ${highlights ? `<section class="card"><h2>日常消费</h2>${highlights}</section>` : ''}
-    <section class="card"><h2>消费日历</h2>${renderCalendar(state, monthOf(ui), ui.date)}</section>
+    <section class="card"><h2>消费日历</h2>${renderCalendar(state, monthOf(ui), ui.date, ui.mask)}</section>
   </div></div>`;
 }
 
@@ -413,12 +482,16 @@ export function nextPayment(p, hide) {
 }
 
 function planCard(p, hide) {
+  const symbol = glyph({ type: 'expense', merchant: p.title, category: p.category });
   const advanceLabel = `${p.autoDay ? '提前记' : '记入'}第 ${p.paidPeriods + 1} 期`;
   const manage = `<button class="link" data-action="edit-installment" data-inst-id="${p.id}"
     aria-label="管理分期，${esc(p.title)}">管理 ${icon('right', 14)}</button>`;
   return `<article class="plan card" id="plan-${p.id}" tabindex="-1">
-    <div class="between plan-title"><h3>${esc(p.title)}</h3>
-      ${p.autoDay && !p.settled ? `<span class="auto-badge row">${icon('calendar', 14)}每月 ${p.autoDay} 日</span>` : ''}
+    <div class="between plan-title">
+      <span class="glyph ${symbol}">${productIcon(symbol)}</span>
+      <div class="plan-name"><h3>${esc(p.title)}</h3>
+        ${p.autoDay && !p.settled ? `<span class="auto-badge row">${icon('calendar', 14)}每月 ${p.autoDay} 日自动记</span>` : ''}
+      </div>
       ${manage}</div>
     ${planProgress(p, hide)}
     ${p.settled ? '' : `<div class="between plan-next">
@@ -431,7 +504,7 @@ function planCard(p, hide) {
 
 function creditSummary(active, timeline, hide) {
   const balance = yuan(active.reduce((n, p) => n + cents(p.balance), 0));
-  return `<section class="credit-summary columns" aria-label="进行中的分期">
+  return `<section class="credit-summary columns${!hide && balance >= 100000 ? ' stacked' : ''}" aria-label="进行中的分期">
     <div><span>剩余总额 · ${active.length} 笔</span><strong>${money(balance, hide)}</strong></div>
     <div><span>本月待记</span><strong>${money(timeline[0].total, hide)}</strong></div>
   </section>`;

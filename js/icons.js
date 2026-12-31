@@ -1,4 +1,11 @@
 const icons = {
+  logo: '<path fill="currentColor" stroke="none" d="M2 5a2 2 0 0 1 2-2h12L9 14l-7-4z"/><path fill="currentColor" stroke="none" opacity=".58" d="m2 11 7 4 13-12v12L10 22 2 18Z"/><path fill="currentColor" stroke="none" d="m10 15 12-7v9l-12 5z"/>',
+  paste: '<path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="8" y="2" width="8" height="5" rx="2"/><path d="M8 12h8m-8 4h5"/>',
+  book: '<rect x="4" y="3" width="16" height="18" rx="3.5"/><path d="M8.5 3v18M12 8h4"/>',
+  ledger: '<path fill="currentColor" stroke="none" d="M7 2h10a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V6a4 4 0 0 1 4-4Z"/><path stroke="var(--paper)" d="M8 3v18m4.2-13.7h4.1"/>',
+  trend: '<path d="M3 16.5 9 10l4 3 7-8m-5 0h5v5M3 21h18"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
+  dots: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.3"/>',
   "slip": "<path d=\"M5 3h14v18l-3.5-2.5L12 21l-3.5-2.5L5 21zM9 8h6M9 12h4\"/>",
   "down": "<path d=\"m6 9 6 6 6-6\"/>",
   "gear": "<circle cx=\"12\" cy=\"12\" r=\"3.3\"/><path d=\"M10 3h4l.6 2.1 1.7.9 2.2-.7 2 3.4-1.6 1.7v3l1.6 1.8-2 3.5-2.2-.7-1.7.9-.6 2.1h-4l-.6-2.1-1.7-.9-2.2.7-2-3.5L5 13.4v-3L3.5 8.7l2-3.4 2.2.7 1.7-.9z\"/>",
@@ -35,9 +42,23 @@ export function icon(name, size = 20) {
   return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none">${icons[name]}</svg>`;
 }
 
-export const pattern = `<svg class="pattern" viewBox="0 0 150 145" aria-hidden="true">${
-  Array.from({ length: 18 }, (_, i) => {
-    const x = i * 9;
-    return `<path d="M${x} 146 Q${x - 10} ${28 + Math.floor(x / 2)}, 175 ${8 + Math.floor(x / 5)}" fill="none" stroke="currentColor" stroke-width=".8"/>`;
-  }).join('')
-}</svg>`;
+// Small product illustrations have a shared 32-unit canvas and stay local when offline.
+const products = {
+  delivery: '<path d="M5 12h22l-2 13a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2Z" fill="#ffbe83" stroke="#a45035"/><path d="M4 13V9l5-4h14l5 4v4Z" stroke="#a45035" fill="#ffefcf"/><path d="M5 9h22M16 9v4" stroke="#b85332"/><path d="m16 14-5 7h4l-1 5 7-8h-5l2-4z" fill="#b3462a"/>',
+  basket: '<path d="M10 16C-2 9 8 2 13 10L18 17Z" stroke="#4c925a" fill="#94cc82"/><path d="M16 16 23 5c3-4 7-1 5 3l-7 11" fill="#f8bf71" stroke="#985834"/><path d="M23 7l4 2m-6 1 4 2" stroke="#bc794a"/><path d="M4 14h24l-3 12H7Z" stroke="#327368" fill="#8bccc0"/><path d="M10 18l1 5m5-5v5m6-5-1 5M10 14l6-10 4 7" stroke="#317466" stroke-width="2"/>',
+  car: '<path d="m6 14 3-8h14l3 8" stroke="#465f90" fill="#eff7ff"/><path d="M7 22v4m18-4v4" stroke="#3d5169" stroke-width="4"/><rect x="3" y="13" width="26" height="11" rx="4" fill="#86ace5" stroke="#435f8d"/><path d="M7 17h3m12 0h3" stroke="#fff5cd" stroke-width="3"/><path d="M13 21h6M4 11h3m18 0h3" stroke="#3b5b84"/>',
+  film: '<rect x="4" y="10" width="24" height="17" rx="3" stroke="#7a5360" fill="#edaaa8"/><path d="m3 9 23-6 1 5-23 6Z" fill="#685261" stroke="#685261"/><path d="m7 9 3 3m3-5 3 3m3-5 3 3" stroke="#fff" stroke-width="2.6"/><path d="M14 16v8l7-4Z" fill="#fff5e7"/>',
+  coffee: '<path d="m18 12 3-9h4" stroke="#996042" stroke-width="2.1"/><path d="m7 9 2.4 18a2 2 0 0 0 2 1.7h9.2a2 2 0 0 0 2-1.7L25 9" fill="#fcddab" stroke="#955835"/><path d="m9 12 14 1-1.7 11.5c-3-1.6-7.5 3-10.6-.6Z" fill="#ad6a3f"/><path d="m11 15 1 5m4-5 2 2" stroke="#e8aa6e" stroke-width="2.2"/><rect x="5.5" y="7" width="21" height="4.2" rx="1.8" fill="#fff9e9" stroke="#955835"/><path d="M18 22q3-2 1-4-3 1-1 4" fill="#6a3c2a"/>',
+  milk: '<path d="M11 4h12v3H11z" fill="#bbdaf9" stroke="#4973a6"/><path d="m11 7-4 6v15h13V13l3-6z" fill="#fff" stroke="#4973a6"/><path d="m23 7 3 6v13l-6 2V13z" fill="#accdee" stroke="#4973a6"/><path d="M7.5 13h12M11 7l3 6" stroke="#4973a6"/><path d="M8 23q3-3 6-1t5-1v6H8z" fill="#79ace6"/><path d="M16 19a2.55 2.55 0 1 1-5 0q0-1.7 2.5-4.5Q16 17.4 16 19" fill="#538bca"/>',
+  burger: '<rect x="4.2" y="17" width="23.6" height="6" rx="3" fill="#84472d" stroke="#7a3c28"/><path d="M5 21.5h22q0 6-5 6H10q-5 0-5-6Z" fill="#efaa52" stroke="#ac5925"/><path d="M5 16h22l-6 5-7-4-6 2Z" fill="#ffdc54"/><path d="M4 16q2-4 5-1t5-1q3 4 6 1t8 0" stroke="#669447" stroke-width="3.5"/><path d="M4.5 12q1-8 11.5-8t11.5 8q.1 1.5-1.7 1.5H6q-1.7 0-1.5-1.5Z" fill="#f7b951" stroke="#b36327"/><path d="m10 9 .9-.6m5-1.3.8.4m4 1.5.8.6" stroke="#fffad8" stroke-width="2"/>',
+  rice: '<path d="M16 4c-4 0-12 13.4-12 18s5.4 5.7 12 5.7S28 26.6 28 22 20 4 16 4Z" fill="#fffdf6" stroke="#5d846c" stroke-width="1.6"/><path d="m6 22 12 3 8-3c0 3-4 4.6-10 4.6S6 25 6 22" fill="#dbe6cf"/><path d="m11 28 .6-9.5q.1-1.4 1.5-1.4h6q1.3 0 1.4 1.4L21 28Z" fill="#285f51"/><path d="m12 14 .6-.9m3-2.7.8.6m4.5 3.3.6.8" stroke="#d8ab72" stroke-width="1.9"/>',
+  bag: '<path d="M7 10h18l2 17H5z" fill="#edaa66" stroke="#a8612a"/><path d="m23 11 1 15h-3v-9z" fill="#df8d41"/><path d="M12 13V8a4 4 0 0 1 8 0v5" stroke="#945027" stroke-width="1.9"/><path d="M12 18q4 5 8 0" stroke="#fff4ce" stroke-width="1.8"/>',
+  mouse: '<rect x="7" y="3" width="18" height="26" rx="9" fill="#fbfcff" stroke="#617599" stroke-width="1.6"/><path d="M17 4q7 4 6 12-1 10-10 11 10 3 11-8v-7q0-6-7-8" fill="#bed1ee"/><path d="M8 14h16M16 4v10" stroke="#647595"/><rect x="14.6" y="7" width="2.8" height="5" rx="1.4" fill="#647595"/>',
+  bowl: '<path d="M4 14h24q-1 11-12 11T4 14Z" fill="#fbf9ed" stroke="#aa6438"/><path d="m7 13 3-4 6 3 4-3 6 4" stroke="#f5b54f" stroke-width="3"/><path d="M12 10 25 3m-9 8 11-4" stroke="#8b5330"/><path d="M12 27h8M6 18h20" stroke="#dd7343" stroke-width="2"/>',
+  headphones: '<path d="M5 19v-4C5 0 27 0 27 15v4" stroke="#35666f" stroke-width="3"/><rect x="3" y="15" width="8.5" height="12" rx="3" fill="#58989b" stroke="#28585f"/><rect x="20.5" y="15" width="8.5" height="12" rx="3" fill="#58989b" stroke="#28585f"/><path d="M10 16v10m12-10v10" stroke="#28585f" stroke-width="2"/>',
+  screen: '<rect x="2.5" y="5" width="27" height="18" rx="3" fill="#9ebef1" stroke="#445f92"/><path d="M4 19 10 12l4 3 6-5 8 9v2H4" fill="#688fcf"/><path d="M16 23v4m-6 0h12" stroke="#40527b" stroke-width="2.4"/><circle cx="10" cy="10" r="2" fill="#ffedb2"/>'
+};
+
+export function productIcon(name) {
+  return products[name] ? `<svg aria-hidden="true" width="29" height="29" viewBox="0 0 32 32" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" fill="none">${products[name]}</svg>` : icon(name, 22);
+}

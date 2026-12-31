@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseSmartInput as parse, parseBillCSV, SAMPLE_BILL_CSV, safeEvalArithmetic, itemParts } from '../js/parser.js';
+import { parseSmartInput as parse, parseBillCSV, SAMPLE_BILL_CSV, safeEvalArithmetic, itemParts, purchaseCategory, isDelivery } from '../js/parser.js';
 import { LedgerStore, computeMonthSummary, previewImport, refundable, computeInstallmentWaterfall } from '../js/store.js';
 import { validateRelations, parseBackup } from '../js/backup.js';
 import {
@@ -12,6 +12,21 @@ const synthetic = csv => parseBillCSV(new TextEncoder().encode(csv));
 const date = onDay('2026-12-27');
 const add = (db, raw, when = date) => db.addTransaction({ ...parse(raw), date: when });
 const summary = db => computeMonthSummary(db.getState(), 2026, 11);
+
+test('常见消费在速记和键盘录入中有一致的用途、配送标记', () => {
+  for (const [name, category, delivery] of [
+    ['淘宝闪购 鲜牛奶', 'grocery', true], ['饿了么 水果', 'grocery', true],
+    ['美团外卖 牛肉面', 'delivery', true], ['美团外卖 到店自提 午餐', 'dining', false],
+    ['淘宝闪购 牛奶拿铁', 'coffee', true], ['麦当劳 双层芝士堡', 'dining', false],
+    ['全家 冰美式', 'coffee', false], ['罗森 饭团', 'dining', false],
+    ['美团 打车', 'transport', false], ['京东 蓝牙键盘', 'shopping', false],
+    ['大众点评 电影票', 'entertainment', false]
+  ]) {
+    const tx = parse('18.8 ' + name);
+    assert.deepEqual([tx.category, tx.delivery], [category, delivery], name);
+    assert.deepEqual([purchaseCategory(name), isDelivery(name)], [category, delivery], name);
+  }
+});
 
 test('金额、店名、用途与平台独立', () => {
   const t = parse('8.5 罗森 饭团');

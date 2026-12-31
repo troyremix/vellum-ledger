@@ -1,6 +1,6 @@
-import { store, LedgerStore } from './store.js?v=4.2.1';
-import { parseBackup, requireValue, validateRelations } from './backup.js?v=4.2.1';
-import { createCleanState } from './constants.js?v=4.2.1';
+import { store, LedgerStore } from './store.js?v=4.3';
+import { parseBackup, requireValue, validateRelations } from './backup.js?v=4.3';
+import { createCleanState } from './constants.js?v=4.3';
 
 const NAME = 'vellum-ledger-v4';
 const V2 = 'vellum_ledger_state_v2';

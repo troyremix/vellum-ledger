@@ -1,6 +1,6 @@
-import { CATEGORIES, EDITIONS, PAYMENTS, PLATFORMS, TYPES, createCleanState } from './constants.js?v=4.2.1';
-import { cents, dayKey, monthKey, shiftMonth, validMoney } from './finance.js?v=4.2.1';
-import { platformOf } from './parser.js?v=4.2.1';
+import { CATEGORIES, EDITIONS, PAYMENTS, PLATFORMS, TYPES, createCleanState } from './constants.js?v=4.3';
+import { cents, dayKey, monthKey, shiftMonth, validMoney } from './finance.js?v=4.3';
+import { platformOf } from './parser.js?v=4.3';
 
 export function requireValue(condition, message) {
   if (!condition) throw new Error(message);

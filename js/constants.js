@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v4.2.1';
+export const APP_VERSION = 'v4.3';
 
 export const PAYMENTS = {
   unknown: '未指定', wechat: '微信支付', alipay: '支付宝', credit: '信用卡',
@@ -15,7 +15,7 @@ export const CATEGORIES = {
 };
 
 export const EDITIONS = [
-  { id: 'alabaster', name: '暖纸墨绿', themeColor: '#faf9f5', swatch: '#20493e' },
+  { id: 'alabaster', name: '青山薄雾', themeColor: '#f7faf9', swatch: '#0e7866' },
   { id: 'obsidian', name: '黑曜鎏金', themeColor: '#101116', swatch: '#d9b47e' },
   { id: 'celadon', name: '松烟青瓷', themeColor: '#0c1715', swatch: '#95c9bb' }
 ];

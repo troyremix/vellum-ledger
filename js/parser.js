@@ -1,8 +1,9 @@
-import { cents, yuan, validMoney, makePlan, periodAmount } from './finance.js?v=4.2.1';
-import { PLATFORMS, TYPES } from './constants.js?v=4.2.1';
+import { cents, yuan, validMoney, makePlan, periodAmount } from './finance.js?v=4.3';
+import { PLATFORMS, TYPES } from './constants.js?v=4.3';
 
 const CATEGORY_RULES = [
   { id: 'coffee', kw: ['美式', '拿铁', '瑞幸', '星巴克', 'manner', '霸王茶姬', '喜茶', '奈雪', '蜜雪', '茶百道', '一点点', '古茗', '咖啡', '奶茶', '茶饮', '库迪', 'seesaw', 'peets'] },
+  { id: 'grocery', kw: ['牛奶', '酸奶', '鲜奶', '燕麦片'] },
   { id: 'delivery', kw: ['外卖', '美团外卖', '饿了么'] },
   { id: 'dining', kw: ['饭团', '三明治', '套餐', '麦当劳', '肯德基', '汉堡', '烧烤', '夜宵', '轻食', '沙拉', '塔斯汀', '必胜客'] },
   { id: 'dining', kw: ['餐厅', '火锅', '日料', '拉面', '饭店', '小酒馆', '午餐', '晚餐', '早餐', '聚餐', '海底捞', '食堂', '粉', '面馆', '烤肉', '烧肉'] },
@@ -73,6 +74,19 @@ export function platformOf(text) {
   if (name === '饿了么' || name?.includes('闪购')) return 'taobao_flash';
   if (name === '美团外卖') return 'meituan';
   return Object.keys(PLATFORMS).find(k => PLATFORMS[k] === name) || '';
+}
+
+export function isDelivery(text) {
+  return /外卖|闪购|饿了么/.test(text) && !/打车|到店|自提|堂食/.test(text);
+}
+
+// The same item should land in the same category from the keypad, a
+// one-line entry or a bill. A marketplace is only a fallback for the item.
+export function purchaseCategory(name, original = name) {
+  const platform = platformOf(original);
+  const fallback = /到店|堂食|自提/.test(original) ? 'dining'
+    : platform === 'jd' || platform === 'taobao' ? 'shopping' : isDelivery(original) ? 'delivery' : 'other';
+  return inferCategory(name.replace(PLATFORM_PATTERN, ' '), fallback);
 }
 
 const shops = /^(罗森|全家(?:便利店)?|麦当劳|肯德基|瑞幸(?:咖啡)?|星巴克|霸王茶姬|盒马(?:鲜生)?|7-11|711|山姆|喜茶|库迪(?:咖啡)?|海底捞|蜜雪冰城|必胜客|永辉超市|便利蜂)/i;
@@ -178,12 +192,10 @@ export function parseSmartInput(rawText, cards = []) {
     } catch { return null; }
   }
   const channel = plan ? 'installment' : platform || pay.payment;
-  const category = ['income', 'transfer'].includes(type) ? type
-    : inferCategory(merchant, /到店|堂食|自提/.test(raw) ? 'dining' : platform === 'jd' || platform === 'taobao' ? 'shopping'
-      : /外卖|闪购|饿了么/.test(raw) ? 'delivery' : 'other');
+  const category = ['income', 'transfer'].includes(type) ? type : purchaseCategory(merchant, raw);
   return {
     type, platform, ...pay, channel, subPay: platform && pay.payment !== 'unknown' ? pay.payment : '',
-    merchant, category, delivery: /外卖|闪购|饿了么/.test(raw) && !/到店|自提|打车/.test(raw),
+    merchant, category, delivery: isDelivery(raw),
     amount: plan ? periodAmount(plan, plan.currentPeriod) : price.amount,
     candidates: price.candidates, couponSaved: price.couponSaved || 0, installmentPlan: plan
   };
@@ -284,8 +296,8 @@ export function parseBillCSV(buffer, fileName = '', cards = []) {
     const order = (row[orderId] || '').replace(/^['\s]+/, '');
     items.push({
       date, type, amount, merchant, platform, ...pay, channel: platform || pay.payment, subPay: platform ? pay.payment : '',
-      category: ['transfer', 'income'].includes(type) ? type : inferCategory(merchant),
-      delivery: /外卖|闪购|饿了么/.test(merchant) && !/打车|到店|自提/.test(merchant),
+      category: ['transfer', 'income'].includes(type) ? type : purchaseCategory(merchant),
+      delivery: isDelivery(merchant),
       source: 'csv', sourceKind, orderId: order === '/' || order === '-' ? '' : order
     });
   }

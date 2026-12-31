@@ -1,15 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#181715"/>
-  <!-- Warm Washi Thermal Receipt Slip -->
-  <path d="M124 96 H388 V398 L360 378 L332 398 L304 378 L276 398 L248 378 L220 398 L192 378 L164 398 L124 378 Z" fill="#F6F3EC"/>
-  <!-- Swiss Hairline Ink Bars -->
-  <rect x="164" y="152" width="116" height="18" rx="9" fill="#181715"/>
-  <rect x="164" y="198" width="184" height="12" rx="6" fill="#969084" opacity="0.55"/>
-  <rect x="164" y="232" width="144" height="12" rx="6" fill="#969084" opacity="0.4"/>
-  <!-- Dashed Perforation -->
-  <line x1="164" y1="286" x2="348" y2="286" stroke="#181715" stroke-width="4" stroke-dasharray="10 10" opacity="0.25"/>
-  <!-- Total Line -->
-  <rect x="164" y="318" width="84" height="22" rx="11" fill="#181715"/>
-  <!-- Braun International Orange Signal Dot -->
-  <circle cx="332" cy="161" r="22" fill="#E54D1A"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>素笺</title>
+  <defs>
+    <linearGradient id="lake" x1=".25" y1="0" x2=".75" y2="1">
+      <stop stop-color="#269986"/><stop offset="1" stop-color="#046356"/>
+    </linearGradient>
+    <linearGradient id="paper" x2=".45" y2="1">
+      <stop stop-color="#fbfffc"/><stop offset="1" stop-color="#cdede3"/>
+    </linearGradient>
+  </defs>
+  <!-- The platform applies its own app icon mask. -->
+  <path d="M0 0h512v512H0z" fill="url(#lake)"/>
+  <g transform="translate(76 76) scale(15)">
+    <path d="M2 5a2 2 0 0 1 2-2h12L9 14l-7-4Z" fill="url(#paper)"/>
+    <path d="m2 11 7 4 13-12v12L10 22l-8-4Z" fill="#8ed6c5"/>
+    <path d="m10 15 12-7v9l-12 5Z" fill="#fffefa"/>
+  </g>
 </svg>

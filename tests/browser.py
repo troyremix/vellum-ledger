@@ -84,7 +84,7 @@ def choose(p, field, value):
 
 
 def state(p):
-    return p.evaluate("async () => (await import('./js/store.js?v=4.2.1')).store.getState()")
+    return p.evaluate("async () => (await import('./js/store.js?v=4.3')).store.getState()")
 
 
 def test_record(browser):
@@ -157,6 +157,75 @@ def test_record(browser):
     close(p)
     p.reload()
     totals(p, 97.4, 107.3)
+    c.close()
+
+
+def test_frequent_items(browser):
+    c = context(browser, (320, 568))
+    p = page(c)
+    quick(p, "全家 冰美式 10 微信")
+    quick(p, "淘宝闪购 鲜牛奶 19.8 支付宝")
+    quick(p, "京东 耳机 1200 分12期 第3期")
+    act(p, "open-keypad")
+    expect(p.locator("#suggestions")).not_to_be_visible()
+    close(p)
+    quick(p, "全家冰美式 9")
+    quick(p, "淘宝闪购 鲜牛奶 17")
+    act(p, "open-keypad")
+    expect(p.locator("#suggestions")).to_contain_text("常记")
+    expect(p.locator("#suggestions button")).to_have_count(2)
+    expect(p.locator("#suggestions")).not_to_contain_text("耳机")
+    p.locator("#suggestions button").filter(has_text="鲜牛奶").tap()
+    expect(p.locator("#draft-merchant-input")).to_have_value("淘宝闪购 鲜牛奶")
+    expect(p.locator("[data-action=submit-draft]")).to_be_disabled()
+    expect(p.locator("#cat-select-btn")).to_have_text("日用生鲜")
+    tap(p, "16.9")
+    act(p, "submit-draft")
+    totals(p, 172.7)
+    tx = state(p)["transactions"][0]
+    assert (tx["platform"], tx["delivery"], tx["amount"], tx["payment"]) == ("taobao_flash", True, 16.9, "unknown"), tx
+    act(p, "undo")
+    totals(p, 155.8)
+    quick(p, "罗森 冰美式 12")
+    quick(p, "罗森 冰美式 13")
+    act(p, "open-keypad")
+    tap(p, "8")
+    p.click("[data-panel=category]")
+    choose(p, "category", "other")
+    expect(p.locator("#suggestions")).to_contain_text("罗森")
+    expect(p.locator("#suggestions")).to_contain_text("全家")
+    p.locator("#suggestions button").filter(has_text="罗森").tap()
+    expect(p.locator("#cat-select-btn")).to_have_text("其他")
+    expect(p.locator("[data-action=submit-draft]")).to_have_text("记下 ¥8.00")
+    act(p, "submit-draft")
+    totals(p, 188.8)
+    c.close()
+
+
+def test_daily_chart(browser):
+    c = context(browser, (375, 667))
+    p = page(c)
+    quick(p, "全家 冰美式 10")
+    p.clock.set_fixed_time(datetime.fromisoformat("2027-01-02T10:15:00+08:00"))
+    p.reload()
+    quick(p, "退款 鲜牛奶 3.5")
+    quick(p, "工资 5000")
+    p.click("[data-nav-tab=insights]")
+    expect(p.locator(".stat-total")).to_have_text("−¥3.50")
+    expect(p.locator(".week-stats")).to_contain_text("¥6.50")
+    expect(p.locator(".week-day")).to_have_count(7)
+    expect(p.locator(".week-day.negative")).to_have_attribute("data-day", "2027-01-02")
+    act(p, "toggle-mask")
+    expect(p.locator(".week-chart")).to_have_count(0)
+    expect(p.locator(".stats-grid")).not_to_contain_text("¥")
+    act(p, "toggle-mask")
+    p.click('.week-day[data-day="2026-12-27"]')
+    expect(p.locator(".filter-caption")).to_contain_text("¥10.00")
+    expect(p.locator(".tx-card")).to_have_count(1)
+    expect(p.locator(".tx-card")).to_contain_text("冰美式")
+    p.click("[data-nav-tab=insights]")
+    expect(p.locator(".week-day").last).to_have_attribute("data-day", "2026-12-31")
+    expect(p.locator(".week-stats")).to_contain_text("月末 7 天")
     c.close()
 
 
@@ -626,13 +695,16 @@ def test_exports(browser):
       pen.fillText = function (...args) { window.drawn.push(args[0]); return write.apply(this,args); };
     }""")
     act(p, "inspect-tx")
-    with p.expect_download() as receipt:
+    # PNG encoding can consume the full five-second timeout in headless
+    # Chromium. Keep the shorter timeout for UI actions and JSON downloads.
+    png_timeout = 10000
+    with p.expect_download(timeout=png_timeout) as receipt:
         act(p, "export-receipt-poster")
     assert receipt.value.path().read_bytes().startswith(b"\x89PNG")
     assert "不应出现在" not in " ".join(p.evaluate("window.drawn"))
     close(p)
     p.click("[data-nav-tab=insights]")
-    with p.expect_download() as report:
+    with p.expect_download(timeout=png_timeout) as report:
         act(p, "export-monthly-poster")
     assert report.value.path().read_bytes().startswith(b"\x89PNG")
     act(p, "open-settings")
@@ -653,7 +725,7 @@ def test_exports(browser):
     expect(p.locator(".ticket")).to_contain_text("计划账户")
     expect(p.locator(".ticket")).not_to_contain_text("实际扣款")
     p.evaluate("window.drawn.length = 0")
-    with p.expect_download() as automatic:
+    with p.expect_download(timeout=png_timeout) as automatic:
         act(p, "export-receipt-poster")
     assert automatic.value.path().read_bytes().startswith(b"\x89PNG")
     labels = p.evaluate("window.drawn")
@@ -696,7 +768,7 @@ def test_offline(browser):
         p.evaluate("navigator.serviceWorker.ready.then(() => true)")
         p.reload()
         p.wait_for_function("navigator.serviceWorker.controller !== null")
-        assert p.evaluate("caches.keys().then(keys=>keys.includes('vellum-ledger-v4.2.1'))")
+        assert p.evaluate("caches.keys().then(keys=>keys.includes('vellum-ledger-v4.3'))")
     finally:
         temp.shutdown()
         temp.server_close()
@@ -719,6 +791,83 @@ def test_offline(browser):
         assert len(state(p)["transactions"]) == 4
     finally:
         c.close()
+
+
+def test_ios_home_dock(browser):
+    # Linux WebKit has no iOS status bar. Simulate the Home Screen signal
+    # and substitute only the raw insets, leaving layout to the browser.
+    c = context(browser, (440, 956))
+    c.add_init_script("Object.defineProperty(navigator, 'standalone', {value:true})")
+    sample = LEGACY["transactions"][0]
+    previous = [dict(sample, id=f"row-{day}", date=f"2026-11-{day:02d}T04:30:00.000Z")
+                for day in range(1, 25)]
+    p = page(c, legacy=json.dumps(dict(LEGACY, transactions=[sample, *previous])))
+
+    def check_bar(top, inset, expected):
+        boxes = p.evaluate("""([top, bottom]) => {
+          const root = document.documentElement;
+          root.style.setProperty('--top', top + 'px');
+          root.style.setProperty('--inset-bottom', bottom + 'px');
+          const box = s => document.querySelector(s).getBoundingClientRect();
+          return [box('.app-shell').top, box('.app-shell').bottom - box('#dock').top,
+                  innerHeight - box('#dock').bottom, innerHeight - box('.dock-fab').bottom,
+                  root.scrollHeight - innerHeight];
+        }""", [top, inset])
+        assert all(abs(a - b) <= 1 for a, b in zip(boxes, [top, 0, 0, expected, 0])), (top, inset, boxes)
+
+    for top, bottom, gap in [(62, 96, 34), (62, 34, 34), (59, 21, 21), (0, 0, 12), (62, 96, 34)]:
+        check_bar(top, bottom, gap)
+    act(p, "open-keypad")
+    expect(p.locator("#sheet-panel")).to_have_css("padding-bottom", "34px")
+    p.evaluate("""() => {
+      Object.defineProperties(visualViewport, {
+        height: {configurable:true, value:innerHeight-320},
+        offsetTop: {configurable:true, value:0}
+      });
+      visualViewport.dispatchEvent(new Event('resize'));
+    }""")
+    expect(p.locator("#sheet")).to_have_class("typing")
+    assert p.locator("#sheet").evaluate("s => Math.abs(s.getBoundingClientRect().bottom - visualViewport.height) <= 1")
+    p.evaluate("""() => {
+      delete visualViewport.height;
+      delete visualViewport.offsetTop;
+      visualViewport.dispatchEvent(new Event('resize'));
+    }""")
+    expect(p.locator("#sheet")).not_to_have_class("typing")
+    close(p)
+    p.evaluate("window.dispatchEvent(new Event('pageshow'))")
+    check_bar(62, 96, 34)
+    for w, h, top, inset in [(375, 812, 44, 34), (956, 440, 0, 21)]:
+        p.set_viewport_size({"width": w, "height": h})
+        check_bar(top, inset, inset)
+        act(p, "open-keypad")
+        tap(p, "1200")
+        p.click("[data-panel=more]")
+        p.check("[data-draft=isInst]")
+        p.select_option("[data-draft=autoDay]", "31")
+        for selector in (".pad-head", "#schedule-hint", "[data-action=submit-draft]"):
+            box = p.locator(selector).bounding_box()
+            assert box["y"] >= top and box["y"] + box["height"] <= h - inset + 1, (selector, box)
+        close(p)
+    p.set_viewport_size({"width": 440, "height": 956})
+    check_bar(62, 34, 34)
+    act(p, "calendar")
+    act(p, "prev-month")
+    act(p, "apply-month")
+    expect(p.locator(".tx-card")).to_have_count(24)
+    p.eval_on_selector(".app-shell", "s => s.scrollTop = s.scrollHeight")
+    last = p.locator(".tx-card").last
+    assert last.evaluate("e => e.getBoundingClientRect().bottom <= document.querySelector('#dock').getBoundingClientRect().top")
+    check_bar(62, 96, 34)
+    last.click()
+    expect(p.locator(".ticket")).to_be_visible()
+    close(p)
+    p.click("[data-nav-tab=insights]")
+    assert p.eval_on_selector(".app-shell", "s => s.scrollTop") == 0
+    check_bar(62, 34, 34)
+    p.click("[data-nav-tab=credit]")
+    check_bar(62, 96, 34)
+    c.close()
 
 
 def test_responsive(browser):
@@ -759,10 +908,11 @@ if __name__ == "__main__":
                 kwargs["executable_path"] = os.environ["CHROMIUM_PATH"]
             browser = getattr(pw, engine).launch(**kwargs)
             print(engine, browser.version)
-            for case in [test_record, test_dates, test_storage, test_bills, test_insights, test_installments,
+            for case in [test_record, test_frequent_items, test_dates, test_storage, test_bills, test_insights,
+                         test_daily_chart, test_installments,
                          test_installment_status, test_scheduled_installments, test_midnight_installments, test_auto_catchup,
                          test_auto_concurrent_and_failure, test_shortcuts, test_offline, test_exports,
-                         test_concurrent_edits, test_responsive]:
+                         test_concurrent_edits, test_ios_home_dock, test_responsive]:
                 case(browser)
                 assert not ERRORS, ERRORS
                 print("PASS", case.__name__, flush=True)
