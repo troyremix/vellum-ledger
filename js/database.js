@@ -1,6 +1,6 @@
-import { store, LedgerStore } from './store.js?v=4.1';
-import { parseBackup, requireValue, validateRelations } from './backup.js?v=4.1';
-import { createCleanState } from './constants.js?v=4.1';
+import { store, LedgerStore } from './store.js?v=4.2';
+import { parseBackup, requireValue, validateRelations } from './backup.js?v=4.2';
+import { createCleanState } from './constants.js?v=4.2';
 
 const NAME = 'vellum-ledger-v4';
 const V2 = 'vellum_ledger_state_v2';
@@ -107,6 +107,12 @@ function run(db, operation, args, expected, undo) {
           const draft = new LedgerStore(before);
           result = draft[operation](...args);
           state = draft.getState();
+          // Another tab may have booked these periods while we waited for the lock.
+          // Do not bump the revision, discard an undo, or notify other tabs for a no-op.
+          if (operation === 'bookDueInstallments' && !result.length) {
+            outcome = { state: before, result, revision: version, hasBackup: !!backup.result };
+            return;
+          }
         }
         validateRelations(state);
         persist(tx, before, state, version + 1, operation);
@@ -154,10 +160,19 @@ export const database = {
     // and undo require the exact revision the user reviewed.
     const outcome = await run(this.db, operation, args, expected, this.undo);
     this.accept(outcome);
+    const automatic = operation === 'bookDueInstallments';
+    if (automatic && !outcome.result.length) return outcome.result;
     const undoable = ['addTransaction', 'deleteTransaction', 'updateTransaction',
       'bulkImportTransactions', 'advanceInstallment', 'settleInstallment', 'updateInstallment',
       'deleteInstallment', 'deleteCreditCard'].includes(operation);
-    this.undo = undoable ? { state: outcome.before, revision: outcome.revision } : null;
+    if (automatic) {
+      // An explicitly undone batch stays undone, including after a full restart.
+      const affected = new Set(outcome.result.map(t => t.installmentId));
+      const installments = outcome.before.installments.map(p => affected.has(p.id) ? { ...p, autoDay: 0 } : p);
+      this.undo = { state: { ...outcome.before, installments }, revision: outcome.revision, automatic: true };
+    } else {
+      this.undo = undoable ? { state: outcome.before, revision: outcome.revision } : null;
+    }
     this.channel?.postMessage(outcome.revision);
     if (operation === 'clearAllData') {
       localStorage.removeItem(V2);

@@ -1,6 +1,6 @@
-import { CATEGORIES, EDITIONS, PAYMENTS, PLATFORMS, TYPES, createCleanState } from './constants.js?v=4.1';
-import { cents, dayKey, monthKey, shiftMonth, validMoney } from './finance.js?v=4.1';
-import { platformOf } from './parser.js?v=4.1';
+import { CATEGORIES, EDITIONS, PAYMENTS, PLATFORMS, TYPES, createCleanState } from './constants.js?v=4.2';
+import { cents, dayKey, monthKey, shiftMonth, validMoney } from './finance.js?v=4.2';
+import { platformOf } from './parser.js?v=4.2';
 
 export function requireValue(condition, message) {
   if (!condition) throw new Error(message);
@@ -57,6 +57,7 @@ export function validateRelations(state) {
   for (const p of state.installments) {
     requireValue(text(p.title) && p.title.trim() && validMoney(p.totalAmount) && validMoney(p.monthlyAmount) &&
       integer(p.periods, 2, 36) && cents(p.totalAmount) >= p.periods && integer(p.paidPeriods, 1, p.periods) &&
+      (p.autoDay === undefined || integer(p.autoDay, 0, 31)) &&
       typeof p.settled === 'boolean' && (p.settled || p.paidPeriods < p.periods) &&
       Number.isFinite(p.feeRate) && p.feeRate >= 0 && p.feeRate <= 100 &&
       monthOK(p.startYm) && known(CATEGORIES, p.category) && (!p.cardId || cards.has(p.cardId)), '分期计划或关联卡片无效');
@@ -122,6 +123,7 @@ function upgradeLegacy(data) {
     }
   }
   for (const p of s.installments) {
+    delete p.autoDay; // Legacy ledgers never opted into automatic recording.
     const first = s.transactions.filter(t => t.installmentId === p.id)
       .sort((a, b) => a.installmentMeta.current - b.installmentMeta.current)[0];
     if (first && isoDate(first.date) && first.installmentMeta.current > 1 &&

@@ -84,7 +84,7 @@ def choose(p, field, value):
 
 
 def state(p):
-    return p.evaluate("async () => (await import('./js/store.js?v=4.1')).store.getState()")
+    return p.evaluate("async () => (await import('./js/store.js?v=4.2')).store.getState()")
 
 
 def test_record(browser):
@@ -418,6 +418,179 @@ def test_installment_status(browser):
     c.close()
 
 
+def on_date(p, day, reload=False):
+    p.clock.set_fixed_time(datetime.fromisoformat(day + "T09:30:00+08:00"))
+    if reload:
+        p.reload()
+    else:
+        p.evaluate("window.dispatchEvent(new Event('focus'))")
+
+
+def set_schedule(p, day):
+    act(p, "edit-installment")
+    p.select_option("#plan-form select[name=autoDay]", str(day))
+    p.click("#plan-form button")
+    expect(p.locator("#sheet")).not_to_be_visible()
+
+
+def test_scheduled_installments(browser):
+    c = context(browser, (320, 568))
+    p = page(c)
+    p.click("[data-nav-tab=credit]")
+    act(p, "open-installment-keypad")
+    expect(p.locator("[data-draft=autoDay]")).to_have_value("0")
+    p.locator(".return-keys").tap()
+    tap(p, "100")
+    p.fill("#draft-merchant-input", "显示器")
+    p.click("[data-panel=more]")
+    p.fill("[data-draft=periods]", "3")
+    p.select_option("[data-draft=autoDay]", "31")
+    expect(p.locator("#schedule-hint")).to_contain_text("2027年1月31日 · 第 2 期 · ¥33.33")
+    expect(p.locator("#schedule-hint")).to_contain_text("月末")
+    assert p.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    act(p, "submit-draft")
+    totals(p, 33.33)
+    expect(p.locator(".plan-notice")).to_contain_text("2027年1月31日自动记")
+    on_date(p, "2027-01-30", reload=True)
+    totals(p, 0)
+    on_date(p, "2027-01-31")
+    totals(p, 33.33)
+    expect(p.locator(".tx-plan")).to_contain_text("自动记账")
+    act(p, "inspect-tx")
+    expect(p.locator("#sheet")).to_contain_text("2027-01-31　自动记账")
+    close(p)
+    p.reload()
+    totals(p, 33.33)
+    p.click(".plan-notice")
+    expect(p.locator(".auto-badge")).to_contain_text("每月 31 日")
+    expect(p.locator(".next-payment")).to_contain_text("2月28日自动记")
+    expect(p.locator(".next-payment b")).to_have_text("¥33.34")
+    act(p, "advance-installment")
+    expect(p.locator("#advance-form")).to_contain_text("不会重复")
+    p.click("#advance-form button")
+    expect(p.locator(".plan")).to_contain_text("已结清")
+    on_date(p, "2027-02-28", reload=True)
+    totals(p, 0)
+    assert len(state(p)["transactions"]) == 3
+    c.close()
+
+
+def test_midnight_installments(browser):
+    c = context(browser)
+    p = c.new_page()
+    # Start close to midnight and trigger the app's foreground rollover timer.
+    p.clock.install(time=datetime.fromisoformat("2026-12-31T23:55:00+08:00"))
+    p.goto(url)
+    quick(p, "相机 900 分3期")
+    p.click(".plan-notice")
+    set_schedule(p, 1)
+    p.click("[data-nav-tab=ledger]")
+    totals(p, 300)
+    p.clock.fast_forward("06:00")
+    expect(p.locator(".tx-plan")).to_contain_text("自动记账")
+    totals(p, 300)
+    expect(p.locator(".plan-notice")).to_contain_text("还剩 1 期")
+    act(p, "open-keypad")
+    tap(p, "12")
+    p.fill("#draft-merchant-input", "咖啡")
+    # A foreground check must not discard, redate or interrupt an open draft.
+    on_date(p, "2027-02-01")
+    expect(p.locator("#draft-merchant-input")).to_have_value("咖啡")
+    assert len(state(p)["transactions"]) == 2
+    close(p)
+    expect(p.locator(".plan-notice")).to_have_count(0)
+    totals(p, 300)
+    assert len(state(p)["transactions"]) == 3
+    c.close()
+
+
+def test_auto_catchup(browser):
+    c = context(browser)
+    p = page(c)
+    quick(p, "京东 耳机 1200 分12期 第3期")
+    p.click(".plan-notice")
+    set_schedule(p, 15)
+    expect(p.locator(".plan")).to_contain_text("2027年1月15日自动记")
+    on_date(p, "2027-03-16", reload=True)
+    totals(p, 0, 100)
+    expect(p.locator(".plan-notice")).to_contain_text("还剩 6 期")
+    expect(p.locator("#island-toast")).to_contain_text("已自动记入 3 笔分期 · ¥300.00")
+    rows = [r for r in state(p)["transactions"] if r["source"] == "installment-auto"]
+    local = sorted(datetime.fromisoformat(r["date"].replace("Z", "+00:00")).astimezone(NOW.tzinfo)
+                   .date().isoformat() for r in rows)
+    assert local == ["2027-01-15", "2027-02-15", "2027-03-15"]
+    act(p, "undo")
+    totals(p, 0)
+    p.reload()
+    totals(p, 0)
+    p.click(".plan-notice")
+    act(p, "edit-installment")
+    expect(p.locator("#plan-form select")).to_have_value("0")
+    p.select_option("#plan-form select", "15")
+    expect(p.locator("#schedule-hint")).to_contain_text("补记 3 期 · ¥300.00")
+    prompts = []
+    p.once("dialog", lambda d: (prompts.append(d.message), d.dismiss()))
+    p.click("#plan-form button")
+    assert "2027-01-15 至 2027-03-15" in prompts[0] and "¥300.00" in prompts[0]
+    assert len(state(p)["transactions"]) == 1
+    p.once("dialog", lambda d: d.accept())
+    p.click("#plan-form button")
+    expect(p.locator("#sheet")).not_to_be_visible()
+    expect(p.locator(".plan-left")).to_have_text("还剩 6 期")
+    set_schedule(p, 0)
+    on_date(p, "2027-04-15", reload=True)
+    totals(p, 0)
+    act(p, "search")
+    p.fill("#query", "自动记账")
+    expect(p.locator("#results .tx-plan")).to_have_count(3)
+    c.close()
+
+
+def test_auto_concurrent_and_failure(browser):
+    c = context(browser)
+    p = page(c)
+    quick(p, "京东 耳机 1200 分12期")
+    p.click(".plan-notice")
+    set_schedule(p, 1)
+    p.click("[data-nav-tab=ledger]")
+    # An interrupted batch must not save either partial progress or individual rows.
+    p.evaluate("""() => {
+      const put = IDBObjectStore.prototype.put;
+      let n = 0;
+      IDBObjectStore.prototype.put = function(row, ...args) {
+        if (row.source === 'installment-auto' && ++n >= 2) throw new DOMException('full', 'QuotaExceededError');
+        return put.call(this, row, ...args);
+      };
+    }""")
+    on_date(p, "2027-02-01")
+    expect(p.locator("#island-toast")).to_contain_text("分期未自动记入")
+    totals(p, 0)
+    assert state(p)["installments"][0]["paidPeriods"] == 1
+    # Both tabs have a stale copy when they try to book the same missing months.
+    other = page(c)
+    totals(other, 100)
+    assert len(state(other)["transactions"]) == 1
+    p.reload()
+    totals(p, 100)
+    p.clock.set_fixed_time(datetime.fromisoformat("2027-02-01T10:00:00+08:00"))
+    for tab in (p, other):
+        tab.evaluate("window.dispatchEvent(new Event('focus'))")
+    for tab in (other, p):
+        totals(tab, 100)
+        expect(tab.locator(".plan-notice")).to_contain_text("还剩 9 期")
+        assert len(state(tab)["transactions"]) == 3
+    other.reload()
+    totals(other, 100)
+    act(other, "inspect-tx")
+    other.once("dialog", lambda d: d.accept())
+    act(other, "tear-tx")
+    totals(other, 0)
+    other.reload()
+    totals(other, 0)
+    assert state(other)["installments"][0]["autoDay"] == 0
+    c.close()
+
+
 def test_shortcuts(browser):
     c = context(browser)
     token = "¥32.00 微信支付 交易时间 2026-12-27 12:18:45"
@@ -468,6 +641,23 @@ def test_exports(browser):
     data = json.loads(backup.value.path().read_text())
     assert data["transactions"][0]["note"] == "不应出现在小票图中的私人备注"
     assert data["version"] == 4
+    close(p)
+    p.click("[data-nav-tab=ledger]")
+    quick(p, "京东 耳机 1200 分12期 支付宝 花呗")
+    p.click(".plan-notice")
+    set_schedule(p, 15)
+    p.click("[data-nav-tab=ledger]")
+    on_date(p, "2027-01-16")
+    totals(p, 0, 100)
+    act(p, "inspect-tx")
+    expect(p.locator(".ticket")).to_contain_text("计划账户")
+    expect(p.locator(".ticket")).not_to_contain_text("实际扣款")
+    p.evaluate("window.drawn.length = 0")
+    with p.expect_download() as automatic:
+        act(p, "export-receipt-poster")
+    assert automatic.value.path().read_bytes().startswith(b"\x89PNG")
+    drawn = " ".join(p.evaluate("window.drawn"))
+    assert "2027.01.15 · 自动记账" in drawn and "00:00" not in drawn and "扣款账户" not in drawn
     c.close()
 
 
@@ -504,7 +694,7 @@ def test_offline(browser):
         p.evaluate("navigator.serviceWorker.ready.then(() => true)")
         p.reload()
         p.wait_for_function("navigator.serviceWorker.controller !== null")
-        assert p.evaluate("caches.keys().then(keys=>keys.includes('vellum-ledger-v4.1'))")
+        assert p.evaluate("caches.keys().then(keys=>keys.includes('vellum-ledger-v4.2'))")
     finally:
         temp.shutdown()
         temp.server_close()
@@ -518,6 +708,13 @@ def test_offline(browser):
         expect(p.locator("#island-toast")).to_contain_text("离线")
         p.reload()
         totals(p, 12)
+        quick(p, "相机 900 分3期")
+        p.click(".plan-notice")
+        set_schedule(p, 1)
+        on_date(p, "2027-02-01", reload=True)
+        totals(p, 300)
+        expect(p.locator(".tx-plan")).to_contain_text("已结清")
+        assert len(state(p)["transactions"]) == 4
     finally:
         c.close()
 
@@ -533,6 +730,7 @@ def test_responsive(browser):
         tap(p, "1200")
         p.click("[data-panel=more]")
         p.check("[data-draft=isInst]")
+        p.select_option("[data-draft=autoDay]", "31")
         btn = p.locator("[data-action=submit-draft]")
         box = btn.bounding_box()
         assert box["y"] >= 0 and box["y"] + box["height"] <= size[1] + 1, (size, box)
@@ -542,6 +740,7 @@ def test_responsive(browser):
         expect(p.locator(".plan-notice")).to_contain_text("还剩 11 期")
         p.click("[data-nav-tab=credit]")
         expect(p.locator(".plan-left")).to_have_text("还剩 11 期")
+        expect(p.locator(".auto-badge")).to_contain_text("每月 31 日")
         assert p.evaluate("document.documentElement.scrollWidth <= innerWidth"), size
         c.close()
 
@@ -559,7 +758,8 @@ if __name__ == "__main__":
             browser = getattr(pw, engine).launch(**kwargs)
             print(engine, browser.version)
             for case in [test_record, test_dates, test_storage, test_bills, test_insights, test_installments,
-                         test_installment_status, test_shortcuts, test_offline, test_exports,
+                         test_installment_status, test_scheduled_installments, test_midnight_installments, test_auto_catchup,
+                         test_auto_concurrent_and_failure, test_shortcuts, test_offline, test_exports,
                          test_concurrent_edits, test_responsive]:
                 case(browser)
                 assert not ERRORS, ERRORS

@@ -1,10 +1,10 @@
-import { CATEGORIES, PAYMENTS, PLATFORMS, TYPES } from './constants.js?v=4.1';
+import { CATEGORIES, PAYMENTS, PLATFORMS, TYPES } from './constants.js?v=4.2';
 import {
-  cents, yuan, netCents, netTotal, dayKey, monthKey, pad, installmentProgress, payoffMonth, stripPeriod
-} from './finance.js?v=4.1';
-import { icon, pattern } from './icons.js?v=4.1';
-import { itemParts } from './parser.js?v=4.1';
-import { computeMonthSummary, computeCardGraceInfo, computeInstallmentWaterfall } from './store.js?v=4.1';
+  cents, yuan, netCents, netTotal, dayKey, monthKey, pad, installmentDate, installmentProgress, payoffMonth, stripPeriod
+} from './finance.js?v=4.2';
+import { icon, pattern } from './icons.js?v=4.2';
+import { itemParts } from './parser.js?v=4.2';
+import { computeMonthSummary, computeCardGraceInfo, computeInstallmentWaterfall } from './store.js?v=4.2';
 
 export const esc = v => String(v ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')
   .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
@@ -149,7 +149,7 @@ function plansById(state) {
 
 function activePlans(plans) {
   return [...plans.values()].filter(p => !p.settled).sort((a, b) =>
-    a.nextYm.localeCompare(b.nextYm) || a.remainingPeriods - b.remainingPeriods);
+    a.nextYm.localeCompare(b.nextYm) || (a.autoDay || 0) - (b.autoDay || 0) || a.remainingPeriods - b.remainingPeriods);
 }
 
 export function planStatus(p) {
@@ -182,7 +182,8 @@ export function txRow(tx, hide = false, showDay = false, plan) {
   const sign = tx.type === 'expense' ? '−' : tx.type === 'transfer' ? '' : '+';
   const meta = tx.installmentMeta;
   const tag = tx.type !== 'expense' ? TYPES[tx.type] : meta ? '分期' : '';
-  const details = [tag, who || (!tag && CATEGORIES[tx.category]), showDay && dayLabel(dayKey(when)), timeOf(when)];
+  const details = [tag, who || (!tag && CATEGORIES[tx.category]), showDay && dayLabel(dayKey(when)),
+    tx.source === 'installment-auto' ? '自动记账' : timeOf(when)];
   const amount = `<strong class="tx-money ${tx.type} ${tx.amount >= 1000000 ? 'wide' : ''}">${hide ? '••••' : sign + formatMoney(tx.amount)}</strong>`;
   if (plan) {
     const period = inst.payoff ? '提前结清' : `第 ${meta.current}/${meta.total} 期`;
@@ -273,9 +274,11 @@ function planNotice(plans, s, ui) {
   if (!active.length) return '';
   const first = active[0];
   const next = active.filter(p => p.nextYm === first.nextYm).reduce((sum, p) => sum + cents(p.nextAmount), 0);
-  const reminder = s.remainingUnbookedInst > 0
-    ? '本月待记 ' + money(s.remainingUnbookedInst, ui.mask)
-    : nextLabel(first.nextYm) + ' · ' + money(yuan(next), ui.mask);
+  const singleDay = active.length === 1 && installmentDate(first);
+  const reminder = singleDay ? dayLabel(singleDay) + '自动记 · ' + money(first.nextAmount, ui.mask)
+    : s.remainingUnbookedInst > 0
+      ? '本月待记 ' + money(s.remainingUnbookedInst, ui.mask)
+      : nextLabel(first.nextYm) + ' · ' + money(yuan(next), ui.mask);
   return `<button class="plan-notice" data-action="credit">
     <span class="between">
       <b class="row">${icon('card', 17)}分期${active.length > 1 ? ' · 共 ' + active.length + ' 笔' : ''}</b>
@@ -302,7 +305,8 @@ export function searchResults(state, ui) {
   const plans = plansById(state);
   const items = state.transactions.filter(t => {
     const keywords = [t.merchant, PLATFORMS[t.platform], PAYMENTS[t.payment], PAYMENTS[t.funding], CATEGORIES[t.category],
-      TYPES[t.type], t.installmentId && '分期', dayKey(new Date(t.date)), t.amount, t.note].filter(Boolean).join(' ').toLowerCase();
+      TYPES[t.type], t.installmentId && '分期', t.source === 'installment-auto' && '自动记账',
+      dayKey(new Date(t.date)), t.amount, t.note].filter(Boolean).join(' ').toLowerCase();
     return q.split(/\s+/).every(k => keywords.includes(k));
   }).sort((a, b) => new Date(b.date) - new Date(a.date));
   const shown = items.slice(0, ui.limit);
@@ -403,19 +407,24 @@ export function planProgress(p, hide) {
 }
 
 export function nextPayment(p, hide) {
-  return `<span class="next-payment"><span>${nextLabel(p.nextYm)}</span><b>${money(p.nextAmount, hide)}</b></span>`;
+  const day = installmentDate(p);
+  const label = day ? dayLabel(day) + '自动记' : nextLabel(p.nextYm);
+  return `<span class="next-payment"><span>${label}</span><b>${money(p.nextAmount, hide)}</b></span>`;
 }
 
 function planCard(p, hide) {
+  const advanceLabel = `${p.autoDay ? '提前记' : '记入'}第 ${p.paidPeriods + 1} 期`;
   const manage = `<button class="link" data-action="edit-installment" data-inst-id="${p.id}"
     aria-label="管理分期，${esc(p.title)}">管理 ${icon('right', 14)}</button>`;
   return `<article class="plan card" id="plan-${p.id}" tabindex="-1">
-    <div class="between plan-title"><h3>${esc(p.title)}</h3>${manage}</div>
+    <div class="between plan-title"><h3>${esc(p.title)}</h3>
+      ${p.autoDay && !p.settled ? `<span class="auto-badge row">${icon('calendar', 14)}每月 ${p.autoDay} 日</span>` : ''}
+      ${manage}</div>
     ${planProgress(p, hide)}
     ${p.settled ? '' : `<div class="between plan-next">
       ${nextPayment(p, hide)}
-      <button class="primary" data-action="advance-installment" data-inst-id="${p.id}"
-        aria-label="记入第 ${p.paidPeriods + 1} 期，${esc(p.title)}">记入第 ${p.paidPeriods + 1} 期</button>
+      <button class="${p.autoDay ? 'btn' : 'primary'}" data-action="advance-installment" data-inst-id="${p.id}"
+        aria-label="${advanceLabel}，${esc(p.title)}">${advanceLabel}</button>
     </div>`}
   </article>`;
 }

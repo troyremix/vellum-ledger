@@ -1,9 +1,9 @@
-import { createCleanState, PAYMENTS, PLATFORMS, EDITIONS, TYPES } from './constants.js?v=4.1';
-import { parseBackup, requireValue, validateCard, validateTransaction } from './backup.js?v=4.1';
+import { createCleanState, PAYMENTS, PLATFORMS, EDITIONS, TYPES } from './constants.js?v=4.2';
+import { parseBackup, requireValue, validateCard, validateTransaction } from './backup.js?v=4.2';
 import {
   cents, yuan, dayKey, monthKey, validMoney, shiftMonth, periodAmount, pendingInMonth,
-  remainingAmount, makePlan, netCents, pad, stripPeriod
-} from './finance.js?v=4.1';
+  remainingAmount, makePlan, netCents, pad, stripPeriod, dueInstallments
+} from './finance.js?v=4.2';
 
 const uid = prefix => prefix + '-' + crypto.randomUUID();
 const find = (list, id) => {
@@ -13,6 +13,36 @@ const find = (list, id) => {
 };
 const periodLabel = (p, n) => `${p.title} (第 ${pad(n)}/${pad(p.periods)} 期)`;
 const periodMeta = (p, n) => ({ current: n, total: p.periods, totalAmount: p.totalAmount });
+
+function autoDay(value = 0) {
+  const day = typeof value === 'string' && /^\d{1,2}$/.test(value) ? Number(value) : value;
+  requireValue(Number.isInteger(day) && day >= 0 && day <= 31, '每月还款日应在 1 到 31 日之间');
+  return day;
+}
+
+// The setup preview and the write path must agree on the first unbooked month.
+export function newSchedule(input, date) {
+  const { currentPeriod: n, ...terms } = makePlan(input.totalAmount, input.periods, input.currentPeriod, input.feeRate);
+  return {
+    ...terms, paidPeriods: n, settled: n === terms.periods,
+    startYm: shiftMonth(dayKey(new Date(date)).slice(0, 7), 1 - n),
+    autoDay: n === terms.periods ? 0 : autoDay(input.autoDay)
+  };
+}
+
+export function revisedSchedule(plan, patch) {
+  const p = { ...plan };
+  const periods = Number(patch.periods ?? p.periods);
+  const monthly = Number(patch.monthlyAmount ?? p.monthlyAmount);
+  if (monthly !== p.monthlyAmount || periods !== p.periods) {
+    requireValue(periods >= p.paidPeriods && !p.settled, '总期数不能少于已记期数');
+    const terms = makePlan(monthly, periods, p.paidPeriods, 0, true);
+    Object.assign(p, { periods, monthlyAmount: monthly, totalAmount: terms.totalAmount, feeRate: 0,
+      settled: p.paidPeriods === periods });
+  }
+  p.autoDay = p.settled || p.closed ? 0 : autoDay(patch.autoDay ?? p.autoDay);
+  return p;
+}
 
 export function refundable(state, id, exceptId) {
   const tx = find(state.transactions, id);
@@ -104,7 +134,7 @@ export class LedgerStore {
     this.state = { ...createCleanState(), theme, soundEnabled };
   }
 
-  addTransaction(input) {
+  addTransaction(input, bookThrough) {
     let tx = transaction(input);
     if (tx.refundOf) {
       const original = find(this.state.transactions, tx.refundOf);
@@ -113,16 +143,16 @@ export class LedgerStore {
     }
     if (input.installmentPlan && tx.type === 'expense') tx = this.startPlan(tx, input.installmentPlan);
     this.state.transactions.unshift(tx);
+    if (bookThrough && tx.installmentId) this.bookDueInstallments(bookThrough, tx.installmentId);
     return tx;
   }
 
   startPlan(tx, input) {
-    const { currentPeriod: n, ...terms } = makePlan(input.totalAmount, input.periods, input.currentPeriod, input.feeRate);
     const plan = {
-      ...terms, id: uid('inst'), title: stripPeriod(tx.merchant), cardId: tx.cardId,
-      category: tx.category, paidPeriods: n, settled: n === terms.periods,
-      startYm: shiftMonth(dayKey(new Date(tx.date)).slice(0, 7), 1 - n)
+      ...newSchedule(input, tx.date), id: uid('inst'), title: stripPeriod(tx.merchant),
+      cardId: tx.cardId, category: tx.category
     };
+    const n = plan.paidPeriods;
     this.state.installments.unshift(plan);
     return {
       ...tx, amount: periodAmount(plan, n), channel: 'installment', merchant: periodLabel(plan, n),
@@ -130,7 +160,7 @@ export class LedgerStore {
     };
   }
 
-  updateTransaction(id, patch) {
+  updateTransaction(id, patch, bookThrough) {
     const prev = find(this.state.transactions, id);
     const idx = this.state.transactions.indexOf(prev);
     let tx = transaction({ ...prev, ...patch, refundOf: prev.refundOf, installmentId: prev.installmentId,
@@ -142,6 +172,7 @@ export class LedgerStore {
       tx.merchant = periodLabel({ ...plan, title: stripPeriod(tx.merchant) }, prev.installmentMeta.current);
     } else if (patch.installmentPlan && tx.type === 'expense') tx = this.startPlan(tx, patch.installmentPlan);
     this.state.transactions[idx] = tx;
+    if (bookThrough && !prev.installmentId && tx.installmentId) this.bookDueInstallments(bookThrough, tx.installmentId);
     return tx;
   }
 
@@ -154,6 +185,8 @@ export class LedgerStore {
       const linked = this.state.transactions.filter(x => x.installmentId === plan.id);
       if (!linked.length) this.deleteInstallment(plan.id);
       else {
+        // Deleting the latest entry must not cause it to reappear on reopen.
+        if (t.installmentMeta.current === plan.paidPeriods) plan.autoDay = 0;
         plan.paidPeriods = Math.max(...linked.map(x => x.installmentMeta.current));
         plan.settled = Boolean(plan.closed || plan.paidPeriods === plan.periods);
       }
@@ -174,44 +207,58 @@ export class LedgerStore {
     return rows.length;
   }
 
-  advanceInstallment(id, date = new Date().toISOString(), payoff = false) {
+  bookDueInstallments(today = dayKey(), onlyId) {
+    const added = [];
+    for (const plan of this.state.installments) {
+      if (onlyId && plan.id !== onlyId) continue;
+      for (const { day } of dueInstallments(plan, today)) {
+        // Local calendar date, not UTC. Catch-up belongs in the original month.
+        const date = new Date(day + 'T00:00:00').toISOString();
+        added.push(this.advanceInstallment(plan.id, date, false, true));
+      }
+    }
+    return added;
+  }
+
+  advanceInstallment(id, date = new Date().toISOString(), payoff = false, automatic = false) {
     const plan = find(this.state.installments, id);
-    if (plan.settled || plan.paidPeriods >= plan.periods) return null;
+    if (plan.closed || plan.settled || plan.paidPeriods >= plan.periods) return null;
     const n = payoff ? plan.periods : plan.paidPeriods + 1;
     requireValue(!this.state.transactions.some(t => t.installmentId === id && t.installmentMeta.current === n),
       '该期已记过，请刷新');
     const amount = payoff ? remainingAmount(plan) : periodAmount(plan, n);
+    const previous = this.state.transactions.find(t => t.installmentId === id && t.installmentMeta.current === plan.paidPeriods);
     const tx = this.addTransaction({
-      amount, date, payment: 'credit', cardId: plan.cardId,
+      amount, date, payment: previous?.payment ?? 'credit', cardId: previous?.cardId ?? plan.cardId,
+      platform: previous?.platform, funding: previous?.funding,
       installmentId: id, installmentMeta: periodMeta(plan, n), category: plan.category,
-      merchant: payoff ? plan.title + ' · 提前结清' : periodLabel(plan, n), source: 'installment'
+      merchant: payoff ? plan.title + ' · 提前结清' : periodLabel(plan, n),
+      source: automatic ? 'installment-auto' : 'installment'
     });
     plan.paidPeriods = n;
     plan.settled = n === plan.periods;
+    if (plan.settled) plan.autoDay = 0;
     return tx;
   }
 
-  updateInstallment(id, patch) {
+  updateInstallment(id, patch, bookThrough) {
     const p = find(this.state.installments, id);
     const title = patch.title.trim();
     requireValue(title, '请填写计划名称');
-    const periods = Number(patch.periods ?? p.periods);
-    const monthly = Number(patch.monthlyAmount ?? p.monthlyAmount);
-    if (monthly !== p.monthlyAmount || periods !== p.periods) {
-      requireValue(periods >= p.paidPeriods && !p.settled, '总期数不能少于已记期数');
-      const terms = makePlan(monthly, periods, p.paidPeriods, 0, true);
-      p.periods = periods;
-      p.monthlyAmount = monthly;
-      p.totalAmount = terms.totalAmount;
-      p.feeRate = 0;
-      p.settled = p.paidPeriods === periods;
+    const updated = revisedSchedule(p, patch);
+    // A day-only change must not overwrite manually edited receipt names.
+    if (title !== p.title || updated.periods !== p.periods || updated.totalAmount !== p.totalAmount) {
+      this.state.transactions = this.state.transactions.map(t => {
+        if (t.installmentId !== p.id) return t;
+        const n = t.installmentMeta.current;
+        const merchant = title === p.title
+          ? periodLabel({ ...updated, title: stripPeriod(t.merchant) }, n)
+          : periodLabel({ ...updated, title }, n);
+        return { ...t, merchant, installmentMeta: periodMeta(updated, n) };
+      });
     }
-    this.state.transactions = this.state.transactions.map(t => {
-      if (t.installmentId !== p.id) return t;
-      const n = t.installmentMeta.current;
-      return { ...t, merchant: periodLabel({ ...p, title }, n), installmentMeta: periodMeta(p, n) };
-    });
-    p.title = title;
+    Object.assign(p, updated, { title });
+    if (bookThrough) this.bookDueInstallments(bookThrough, id);
     return p;
   }
 
@@ -220,6 +267,7 @@ export class LedgerStore {
     const plan = find(this.state.installments, id);
     plan.closed = true;
     plan.settled = true;
+    plan.autoDay = 0;
   }
 
   deleteInstallment(id) {

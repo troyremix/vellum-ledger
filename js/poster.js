@@ -3,7 +3,8 @@
    Produces Xiaohongshu / iOS Share Sheet ready archival receipt posters
    ========================================================================== */
 
-import { CATEGORIES, PAYMENTS, PLATFORMS, TYPES } from './constants.js?v=4.1';
+import { CATEGORIES, PAYMENTS, PLATFORMS, TYPES } from './constants.js?v=4.2';
+import { dayKey, pad } from './finance.js?v=4.2';
 
 const pigments = { credit: '#8273b9', wechat: '#38765d', alipay: '#517eaa', debit: '#c06951',
   huabei: '#ae7c3f', cash: '#85934f', other: '#61504e', unknown: '#88877f' };
@@ -133,11 +134,14 @@ export async function exportReceiptPoster(tx) {
 
   drawDashedRule(ctx, txX + 22, txX + txW - 22, txY + 198);
 
-  // Metadata Key-Values
+  // A scheduled ledger entry has a due date, not a verified payment time.
+  const automatic = tx.source === 'installment-auto';
+  const recordedDate = dayKey(dt).replaceAll('-', '.');
   const rows = [
-    ['扣款账户', method],
+    [automatic ? '计划账户' : '扣款账户', method],
     ['生活分类', cat],
-    ['记录时刻', `${dt.getFullYear()}.${String(dt.getMonth() + 1).padStart(2, '0')}.${String(dt.getDate()).padStart(2, '0')} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`]
+    automatic ? ['入账日期', recordedDate + ' · 自动记账']
+      : ['记录时刻', `${recordedDate} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`]
   ];
   if (tx.installmentMeta) {
     rows.push(['分期总价', `¥${tx.installmentMeta.totalAmount.toFixed(2)} (${tx.installmentMeta.total}期)`]);

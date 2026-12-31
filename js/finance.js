@@ -64,6 +64,28 @@ export function pendingInMonth(plan, ym) {
 
 export const payoffMonth = plan => shiftMonth(plan.startYm, plan.periods - 1);
 
+// Compute each deadline from the original month and day. A short February
+// must never move a plan set to the 31st to the 28th in later months.
+export function installmentDate(plan, period = plan.paidPeriods + 1) {
+  if (!plan.autoDay || plan.closed || plan.settled || period > plan.periods) return null;
+  const ym = shiftMonth(plan.startYm, period - 1);
+  const [year, month] = ym.split('-').map(Number);
+  const lastDay = new Date(year, month, 0).getDate();
+  return ym + '-' + pad(Math.min(plan.autoDay, lastDay));
+}
+
+export function dueInstallments(plan, today = dayKey()) {
+  const due = [];
+  for (let n = plan.paidPeriods + 1; n <= plan.periods; n++) {
+    const day = installmentDate(plan, n);
+    if (!day || day > today) break;
+    due.push({ day, period: n, amount: periodAmount(plan, n) });
+  }
+  return due;
+}
+
+export const dueTotal = due => yuan(due.reduce((n, t) => n + cents(t.amount), 0));
+
 // Progress follows the latest confirmed period, even if tracking began mid-plan.
 // Closing reminders is not evidence of repayment.
 export function installmentProgress(plan) {

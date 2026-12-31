@@ -1,13 +1,16 @@
-import { APP_VERSION, EDITIONS, CATEGORIES, PAYMENTS, PLATFORMS, TYPES } from './constants.js?v=4.1';
-import { cents, yuan, dayKey, makePlan, periodAmount, installmentProgress, netTotal } from './finance.js?v=4.1';
-import { safeEvalArithmetic } from './parser.js?v=4.1';
-import { backupInfo } from './backup.js?v=4.1';
-import { computeMonthSummary, refundable } from './store.js?v=4.1';
+import { APP_VERSION, EDITIONS, CATEGORIES, PAYMENTS, PLATFORMS, TYPES } from './constants.js?v=4.2';
+import {
+  cents, yuan, dayKey, onDay, makePlan, periodAmount, installmentProgress, netTotal,
+  installmentDate, dueInstallments, dueTotal
+} from './finance.js?v=4.2';
+import { safeEvalArithmetic } from './parser.js?v=4.2';
+import { backupInfo } from './backup.js?v=4.2';
+import { computeMonthSummary, refundable, newSchedule } from './store.js?v=4.2';
 import {
   esc, money, dayLabel, monthOf, monthLabel, searchResults, renderCalendar, timeOf,
   afterPeriod, installmentItem, planProgress, nextPayment
-} from './views.js?v=4.1';
-import { icon } from './icons.js?v=4.1';
+} from './views.js?v=4.2';
+import { icon } from './icons.js?v=4.2';
 
 const closeButton = `<button class="icon-btn close" data-action="close-modal" aria-label="关闭">${icon('close', 21)}</button>`;
 const options = (list, current) => Object.entries(list).map(([k, v]) =>
@@ -22,6 +25,7 @@ export function draftNumbers(d) {
   if (!d.isInst) return { amount: base, base, plan: null };
   try {
     const plan = makePlan(base, Number(d.periods), Number(d.currentPeriod), Number(d.feeRate), d.monthly);
+    plan.autoDay = Number(d.autoDay || 0);
     return { amount: periodAmount(plan, plan.currentPeriod), base, plan };
   } catch { return { amount: 0, base, plan: null }; }
 }
@@ -81,18 +85,42 @@ function choices(list, key, value) {
     `<button class="chip" aria-pressed="${k === value}" data-action="choose" data-field="${key}" data-value="${esc(k)}">${esc(v)}</button>`).join('')}</div>`;
 }
 
+export function scheduleHint(plan, hide = false) {
+  if (plan.settled) return '已到最后一期，无需自动记账。';
+  if (!plan.autoDay) return plan.id ? nextPayment({ ...plan, ...installmentProgress(plan) }, hide) : '';
+  const due = plan.startYm ? dueInstallments(plan) : [];
+  const day = plan.startYm && installmentDate(plan);
+  const summary = due.length
+    ? `保存时需确认补记 ${due.length} 期 · ${money(dueTotal(due), hide)}`
+    : day ? `下次 ${dayLabel(day)} · 第 ${plan.paidPeriods + 1} 期 · ${money(periodAmount(plan, plan.paidPeriods + 1), hide)}` : '';
+  return `${summary ? `<b>${summary}</b>` : ''}${plan.autoDay > 28 ? '当月没有这一天就记在月末。' : ''}错过的分期会在打开账本时按原日期补记。只记账，不扣款。`;
+}
+
+export function draftScheduleHint(d) {
+  const { plan } = draftNumbers(d);
+  return scheduleHint(plan && d.date ? newSchedule(plan, onDay(d.date)) : { autoDay: d.autoDay });
+}
+
+function scheduleField(value, hint, draft = false) {
+  const days = Array.from({ length: 32 }, (_, n) => n ? `每月 ${n} 日` : '关闭');
+  return `<div class="schedule-field">
+    <label class="between">
+      <span class="row">${icon('calendar', 17)}还款日自动记账</span>
+      <select name="autoDay" ${draft ? 'data-draft="autoDay"' : ''} aria-label="还款日自动记账，选择每月还款日" aria-describedby="schedule-hint">
+        ${options(days, String(value || 0))}
+      </select>
+    </label>
+    <small id="schedule-hint" aria-live="polite">${hint}</small>
+  </div>`;
+}
+
 function planFields(d) {
-  return `<div class="stack">
-    <div class="between">
-      <b>分期</b>${choices({ total: '按总价', monthly: '按月供' }, 'mode', d.monthly ? 'monthly' : 'total')}
-    </div>
-    <div class="columns">
+  return `<div class="columns">
       ${field('总期数', `<input type="number" inputmode="numeric" min="2" max="36" data-draft="periods" value="${esc(d.periods)}">`)}
       ${field('本次第几期', `<input type="number" inputmode="numeric" min="1" max="36" data-draft="currentPeriod" value="${esc(d.currentPeriod)}">`)}
       ${d.monthly ? '' : field('每期费率 %', `<input type="number" step="0.01" min="0" max="100" inputmode="decimal" data-draft="feeRate" value="${esc(d.feeRate)}">`)}
     </div>
-    <small>只记本期月供。下次点底部「分期」继续记。</small>
-  </div>`;
+    ${scheduleField(d.autoDay, draftScheduleHint(d), true)}`;
 }
 
 function extras(d, state) {
@@ -119,7 +147,10 @@ function extras(d, state) {
   if (d.panel !== 'more') return '';
   return `<div class="stack">
     ${d.type === 'expense' && !d.installmentId ?
-      `<label class="check"><input type="checkbox" data-draft="isInst" ${d.isInst ? 'checked' : ''}>分期记账</label>` : ''}
+      `<div class="between plan-mode">
+        <label class="check"><input type="checkbox" data-draft="isInst" ${d.isInst ? 'checked' : ''}>分期记账</label>
+        ${d.isInst ? choices({ total: '按总价', monthly: '按月供' }, 'mode', d.monthly ? 'monthly' : 'total') : ''}
+      </div>` : ''}
     ${d.isInst ? planFields(d) : ''}
     ${!d.refundOf && !d.installmentId && !d.isInst ? choices(TYPES, 'type', d.type) : ''}
     ${d.type === 'expense' || d.type === 'refund' ? `<div class="columns">
@@ -164,7 +195,7 @@ export function renderKeypadSheet(state, d) {
       ${paneButton('payment', d.payment === 'unknown' ? '＋ 支付方式' : PAYMENTS[d.payment])}
       ${paneButton('more', d.isInst ? '分期 ···' : '更多 ···')}
     </div>
-    <div class="extra-scroll" data-options="${d.panel}" ${d.panel ? '' : 'hidden'}>${extras(d, state)}</div>
+    <div class="extra-scroll ${d.isInst && d.panel === 'more' ? 'plan-fields' : ''}" data-options="${d.panel}" ${d.panel ? '' : 'hidden'}>${extras(d, state)}</div>
     <div class="key-grid">
       ${keys.map(key => `<button data-key="${key}" ${key === 'BACK' ? 'aria-label="退格"' : ''}>
         ${key === 'BACK' ? icon('back', 22) : key === '-' ? '−' : key}</button>`).join('')}
@@ -182,11 +213,11 @@ function receipt(tx, state, hide) {
   const origin = state.transactions.find(t => t.id === tx.refundOf);
   const available = tx.type === 'expense' && refundable(state, tx.id);
   const rows = [
-    ['记录日期', dayKey(date) + '\u3000' + timeOf(date)],
+    ['记录日期', dayKey(date) + '\u3000' + (tx.source === 'installment-auto' ? '自动记账' : timeOf(date))],
     ['分类', CATEGORIES[tx.category]],
     ['平台', PLATFORMS[tx.platform]],
     ['支付方式', PAYMENTS[tx.payment]],
-    ['实际扣款', PAYMENTS[tx.funding]],
+    [tx.source === 'installment-auto' ? '计划账户' : '实际扣款', PAYMENTS[tx.funding]],
     ['卡片', card && card.name + ' · ' + card.last4],
     ['优惠', tx.couponSaved > 0 && money(tx.couponSaved, hide)],
     ['关联原单', origin?.merchant],
@@ -270,8 +301,12 @@ function csvPreview({ fresh, possible, review, skipped, duplicates, chosen }) {
 
 function info(state, title) {
   const { count, first, last } = backupInfo(state);
+  const scheduled = state.installments.filter(p => installmentDate(p));
+  const due = scheduled.flatMap(p => dueInstallments(p));
   return `<section class="settings"><h3>${title} · ${count} 笔</h3>
     <p>净支出 ${money(netTotal(state.transactions))} · ${state.installments.length} 份分期 · ${state.cards.length} 张卡</p>
+    ${scheduled.length ? `<small>${scheduled.length} 笔分期已开启自动记账${due.length
+      ? `，将按原日期补记 ${due.length} 期，共 ${money(dueTotal(due))}` : ''}</small>` : ''}
     ${count ? `<small>${first} 至 ${last}</small>` : ''}</section>`;
 }
 
@@ -319,11 +354,13 @@ export function renderSheet(state, ui, draft, hasBackup) {
         <b>${afterPeriod(plan.paidPeriods + 1, plan.periods)}${plan.remainingPeriods > 1
           ? ' · ' + money(yuan(cents(plan.balance) - cents(plan.nextAmount)), ui.mask) : ''}</b>
       </section>
+      ${plan.autoDay ? '<small>提前记入后，还款日不会重复记这一期。</small>' : ''}
       ${field('入账日期', `<input name="date" type="date" required value="${dayKey()}">`)}
       ${submit('确认记入')}</form>`);
     case 'plan': return sheet('管理分期', `<div class="stack">
-      <section class="plan-preview">${planProgress(plan, ui.mask)}${plan.settled ? '' : nextPayment(plan, ui.mask)}</section>
+      <section class="plan-preview">${planProgress(plan, ui.mask)}</section>
       <form class="stack" id="plan-form">
+        ${plan.settled ? '' : scheduleField(plan.autoDay, scheduleHint(plan, ui.mask))}
         ${field('计划名称', `<input name="title" maxlength="100" required value="${esc(plan.title)}">`)}
         ${plan.settled ? '' : `<div class="columns">
           ${field('每期金额', `<input type="number" name="monthlyAmount" value="${plan.monthlyAmount}" step="0.01" min="0.01" required>`)}

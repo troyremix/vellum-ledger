@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { parseSmartInput as parse, parseBillCSV, SAMPLE_BILL_CSV, safeEvalArithmetic, itemParts } from '../js/parser.js';
 import { LedgerStore, computeMonthSummary, previewImport, refundable, computeInstallmentWaterfall } from '../js/store.js';
 import { validateRelations, parseBackup } from '../js/backup.js';
-import { dayKey, onDay, payoffMonth, remainingAmount, makePlan, periodAmount, cents, installmentProgress } from '../js/finance.js';
+import {
+  dayKey, onDay, payoffMonth, remainingAmount, makePlan, periodAmount, cents,
+  installmentProgress, installmentDate, dueInstallments
+} from '../js/finance.js';
 
 const synthetic = csv => parseBillCSV(new TextEncoder().encode(csv));
 const date = onDay('2026-12-27');
@@ -147,6 +150,123 @@ test('关闭提醒不等于还清，提前结清和最终一期都没有待记�
     const value = book ? 0 : null;
     assert.deepEqual(installmentProgress(p), { remainingPeriods: value, balance: value, nextYm: null, nextAmount: null });
     assert.equal(computeMonthSummary(db.state, 2027, 0).remainingUnbookedInst, 0);
+  }
+});
+
+function scheduled(db, raw, day, when = date) {
+  const input = parse(raw);
+  input.installmentPlan.autoDay = day;
+  db.addTransaction({ ...input, date: when });
+  return db.state.installments[0];
+}
+
+test('每月 31 日按月末入账，平年闰年都不会把三月改成二月的日期', () => {
+  for (const y of [2027, 2028]) {
+    const db = new LedgerStore();
+    const plan = scheduled(db, '京东 耳机 100 分3期 支付宝 花呗', 31, onDay(y + '-01-01'));
+    const feb = y + '-02-' + (y === 2027 ? '28' : '29');
+    assert.equal(installmentDate(plan), feb);
+    assert.deepEqual(db.bookDueInstallments(y + '-02-27'), []);
+    const [second] = db.bookDueInstallments(feb);
+    assert.equal(dayKey(new Date(second.date)), feb);
+    assert.equal(second.source, 'installment-auto');
+    assert.deepEqual([second.payment, second.funding, second.platform], ['alipay', 'huabei', 'jd']);
+    assert.deepEqual(db.bookDueInstallments(feb), []);
+    assert.equal(installmentDate(plan), y + '-03-31');
+    const [last] = db.bookDueInstallments(y + '-04-15');
+    assert.equal(dayKey(new Date(last.date)), y + '-03-31');
+    assert.equal(last.amount, 33.34);
+    assert.equal(installmentDate(plan), null);
+    assert.deepEqual([plan.autoDay, plan.settled, remainingAmount(plan)], [0, true, 0]);
+    assert.equal(db.state.transactions.reduce((n, t) => n + cents(t.amount), 0), 10000);
+    validateRelations(db.state);
+  }
+});
+
+test('跨年补记缺失月份，按每笔计划各自的还款日、费率及已记进度计算', () => {
+  const db = new LedgerStore();
+  const a = scheduled(db, '耳机 1200 分12期 第3期 费率1%', 10);
+  const b = scheduled(db, '手机 月供300 分6期 第5期', 21);
+  const unarmed = scheduled(db, '相机 1200 分4期', 0);
+  assert.deepEqual(dueInstallments(a, '2027-03-09').map(x => x.day), ['2027-01-10','2027-02-10']);
+  assert.equal(db.bookDueInstallments('2027-03-09').length, 3);
+  assert.deepEqual([a.paidPeriods,b.paidPeriods,unarmed.paidPeriods], [5,6,1]);
+  assert.deepEqual([0,1,2].map(m => computeMonthSummary(db.state, 2027, m).expense), [412,112,0]);
+  assert.equal(computeMonthSummary(db.state, 2027, 2).remainingUnbookedInst, 412);
+  assert.equal(db.bookDueInstallments('2027-03-10').length, 1);
+  assert.equal(computeMonthSummary(db.state, 2027, 2).byDay[10], 112);
+  assert.equal(db.bookDueInstallments('2027-03-10').length, 0);
+  assert.equal(db.bookDueInstallments('2027-01-03').length, 0);
+  validateRelations(db.state);
+});
+
+test('调整还款日保留历史，提前手动入账不会重记，删除最新一期暂停自动记账', () => {
+  const db = new LedgerStore();
+  const first = add(db, '耳机 1200 分12期');
+  db.updateTransaction(first.id, { merchant: '银色耳机' });
+  const original = structuredClone(db.state.transactions);
+  const [p] = db.state.installments;
+  db.updateInstallment(p.id, { title: p.title, autoDay: '12' });
+  assert.deepEqual(db.state.transactions, original);
+  db.advanceInstallment(p.id, onDay('2027-01-02'));
+  assert.equal(db.bookDueInstallments('2027-01-12').length, 0);
+  db.updateInstallment(p.id, { title: p.title, autoDay: '20' });
+  assert.equal(db.bookDueInstallments('2027-02-12').length, 0);
+  const [third] = db.bookDueInstallments('2027-02-20');
+  assert.equal(third.installmentMeta.current, 3);
+  db.deleteTransaction(first.id);
+  assert.equal(p.autoDay, 20);
+  db.deleteTransaction(third.id);
+  assert.deepEqual([p.paidPeriods, p.autoDay], [2, 0]);
+  assert.deepEqual(db.bookDueInstallments('2028-01-01'), []);
+  validateRelations(db.state);
+});
+
+test('开启时只按确认的日期补记所选计划，关闭、提前结清或移除后均停止', () => {
+  const db = new LedgerStore();
+  const a = scheduled(db, '耳机 1200 分12期', 0);
+  const b = scheduled(db, '手机 4800 分12期', 5);
+  const c = scheduled(db, '显示器 2400 分12期', 31);
+  db.updateInstallment(a.id, { title: a.title, autoDay: '10' }, '2027-02-10');
+  assert.deepEqual([a.paidPeriods, b.paidPeriods, c.paidPeriods], [3, 1, 1]);
+  db.settleInstallment(a.id, false);
+  db.settleInstallment(b.id, true, date);
+  db.deleteInstallment(c.id);
+  assert.equal(db.bookDueInstallments('2030-01-01').length, 0);
+  validateRelations(db.state);
+});
+
+test('备份保留还款日，旧账本保持手动，非法日期不能导入', () => {
+  const db = new LedgerStore();
+  const p = scheduled(db, '耳机 1200 分12期', 15);
+  assert.equal(parseBackup(db.exportJSON()).installments[0].autoDay, 15);
+  for (const value of [-1, 32, 2.5, true, '15', null]) {
+    p.autoDay = value;
+    assert.throws(() => parseBackup(db.exportJSON()), /分期计划/);
+  }
+  delete p.autoDay;
+  const copy = new LedgerStore(parseBackup(db.exportJSON()));
+  assert.deepEqual(copy.bookDueInstallments('2028-02-01'), []);
+  for (const autoDay of [-1, 32, '16.5', true]) {
+    assert.throws(() => copy.updateInstallment(p.id, { title: p.title, autoDay }), /还款日/);
+  }
+});
+
+test('从历史日期新建分期或把普通消费改成分期，预览确认的补记范围相同', () => {
+  for (const edit of [false, true]) {
+    const db = new LedgerStore();
+    const input = { ...parse('京东 耳机 100 分3期'), date };
+    input.installmentPlan.autoDay = 31;
+    const day = '2027-02-27';
+    if (edit) db.updateTransaction(add(db, '京东 耳机 100').id, input, day);
+    else db.addTransaction(input, day);
+    const plan = db.state.installments[0];
+    assert.equal(installmentDate(plan), '2027-02-28');
+    assert.equal(plan.paidPeriods, 2);
+    assert.equal(db.state.transactions.length, 2);
+    assert.equal(computeMonthSummary(db.state, 2027, 0).byDay[31], 33.33);
+    assert.equal(db.bookDueInstallments(day).length, 0);
+    validateRelations(db.state);
   }
 });
 

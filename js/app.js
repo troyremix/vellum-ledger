@@ -1,16 +1,19 @@
-import { APP_VERSION, EDITIONS, CATEGORIES, PLATFORMS, PAYMENTS } from './constants.js?v=4.1';
-import { sound } from './sound.js?v=4.1';
-import { dayKey, onDay, shiftMonth, stripPeriod, validMoney, netTotal, installmentProgress } from './finance.js?v=4.1';
-import { store, computeMonthSummary, previewImport, refundable } from './store.js?v=4.1';
-import { database, legacyFile } from './database.js?v=4.1';
-import { parseBackup } from './backup.js?v=4.1';
-import { parseSmartInput, inferCategory, parseBillCSV, platformOf } from './parser.js?v=4.1';
-import { exportReceiptPoster, exportMonthlyPoster } from './poster.js?v=4.1';
+import { APP_VERSION, EDITIONS, CATEGORIES, PLATFORMS, PAYMENTS } from './constants.js?v=4.2';
+import { sound } from './sound.js?v=4.2';
+import {
+  dayKey, onDay, shiftMonth, stripPeriod, validMoney, netTotal,
+  installmentProgress, installmentDate, dueInstallments, dueTotal
+} from './finance.js?v=4.2';
+import { store, computeMonthSummary, previewImport, refundable, newSchedule, revisedSchedule } from './store.js?v=4.2';
+import { database, legacyFile } from './database.js?v=4.2';
+import { parseBackup } from './backup.js?v=4.2';
+import { parseSmartInput, inferCategory, parseBillCSV, platformOf } from './parser.js?v=4.2';
+import { exportReceiptPoster, exportMonthlyPoster } from './poster.js?v=4.2';
 import {
   esc, money, monthOf, header, dock, preview, searchResults, renderLedgerView,
   renderInsightsView, renderCreditView, planStatus
-} from './views.js?v=4.1';
-import { renderSheet, suggestions, draftNumbers, displayAmount } from './sheets.js?v=4.1';
+} from './views.js?v=4.2';
+import { renderSheet, suggestions, draftNumbers, displayAmount, scheduleHint, draftScheduleHint } from './sheets.js?v=4.2';
 
 const $ = id => document.getElementById(id);
 const sheet = $('sheet');
@@ -26,6 +29,7 @@ let lastDay = today;
 let draft, toastTimer, opener, modalRevision, busy = false, ready = false;
 let keyboardHeight = 0;
 let savedSearch = false;
+let syncing, syncQueued = false;
 
 function soundEffect(method, arg) {
   try { sound[method](arg); } catch { /* Audio support is optional. */ }
@@ -126,6 +130,7 @@ function closeSheet(reset = true) {
   if (opener?.isConnected) opener.focus({ preventScroll: true });
   opener = null;
   adjustViewport();
+  if (hasDue(dayKey())) sync();
 }
 
 function dismiss() {
@@ -148,7 +153,7 @@ function emptyDraft() {
   return {
     type: 'expense', expr: '', merchant: '', category: 'other', payment: 'unknown', cardId: '',
     funding: '', platform: '', date: ui.date, source: 'manual', note: '', couponSaved: '',
-    panel: '', isInst: false, periods: 12, currentPeriod: 1, monthly: false, feeRate: 0,
+    panel: '', isInst: false, periods: 12, currentPeriod: 1, monthly: false, feeRate: 0, autoDay: 0,
     categoryFixed: false, platformFixed: false, delivery: false, deliveryFixed: false
   };
 }
@@ -197,6 +202,7 @@ function refundEntry(tx) {
 function updateAmount() {
   const v = displayAmount(draft);
   $('amount-label').textContent = v.label;
+  if ($('schedule-hint')) $('schedule-hint').innerHTML = draftScheduleHint(draft);
   $('pad-amount').innerHTML = v.html;
   $('clear-amount').hidden = !draft.expr;
   const button = panel.querySelector('[data-action="submit-draft"]');
@@ -299,6 +305,17 @@ function afterSave(tx, edited, capture) {
   toast(`${name} ${money(tx.amount, ui.mask)} · ${plan && !edited ? planStatus(installmentProgress(plan)) : action}`, true);
 }
 
+// Backfill on first setup is an explicit decision. Once enabled, subsequent
+// due dates are handled on open/resume without a monthly confirmation.
+function approveSchedule(plan) {
+  const today = dayKey();
+  const due = dueInstallments(plan, today);
+  if (!due.length) return undefined;
+  const total = dueTotal(due);
+  const range = due.length === 1 ? due[0].day : due[0].day + ' 至 ' + due.at(-1).day;
+  return confirm(`${range} 已到还款日。按原日期记入 ${due.length} 期，共 ${money(total, ui.mask)}？只记账，不扣款。`) ? today : false;
+}
+
 async function submitDraft() {
   const { amount, plan } = draftNumbers(draft);
   if (!validMoney(amount)) return toast('请检查金额与分期设置');
@@ -307,9 +324,11 @@ async function submitDraft() {
     ...d, amount, date: onDay(d.date, d.time), installmentPlan: plan,
     couponSaved: Number(d.couponSaved || 0)
   };
+  const through = plan?.autoDay ? approveSchedule(newSchedule(plan, input.date)) : undefined;
+  if (through === false) return;
   const tx = d.editId
-    ? await database.commit('updateTransaction', [d.editId, input], modalRevision)
-    : await database.commit('addTransaction', [input], d.refundOf ? modalRevision : null);
+    ? await database.commit('updateTransaction', [d.editId, input, through], modalRevision)
+    : await database.commit('addTransaction', [input, through], d.refundOf ? modalRevision : null);
   afterSave(tx, !!d.editId, d.fromCapture);
 }
 
@@ -439,13 +458,24 @@ async function action(a) {
       return openSheet('inspector');
     case 'edit-tx': return editEntry(selected());
     case 'refund-tx': return refundEntry(selected());
-    case 'tear-tx':
-      if (confirm('删除这笔记录？')) return saveAction('deleteTransaction', [ui.txId], '已删除记录', true);
+    case 'tear-tx': {
+      const tx = selected();
+      const plan = store.state.installments.find(p => p.id === tx?.installmentId);
+      let prompt = '删除这笔记录？';
+      if (plan && !store.state.transactions.some(t => t.installmentId === plan.id && t.id !== tx.id)) {
+        prompt = '这是该分期仅有的记录。删除记录并移除分期计划？';
+      } else if (plan?.autoDay && plan.paidPeriods === tx.installmentMeta.current) {
+        prompt = '删除最新一期并暂停该计划的自动记账？';
+      }
+      if (confirm(prompt)) return saveAction('deleteTransaction', [ui.txId], '已删除记录', true);
       return;
-    case 'undo':
+    }
+    case 'undo': {
+      const automatic = database.undo?.automatic;
       await database.commit('undo');
       render(true);
-      return toast('已撤销');
+      return toast(automatic ? '已撤销，并暂停相关分期的自动记账' : '已撤销');
+    }
     case 'export-receipt-poster':
       if (await exportReceiptPoster(selected())) toast('已生成小票');
       return;
@@ -559,7 +589,17 @@ async function submitForm(form) {
   switch (form.id) {
     case 'budget-form': return saveAction('setBudget', [fields.amount, ui.year, ui.month], '已更新月预算');
     case 'add-card-form': return saveAction('addCreditCard', [fields], '已添加卡片');
-    case 'plan-form': return saveAction('updateInstallment', [ui.planId, fields], '已更新分期', true);
+    case 'plan-form': {
+      const current = store.state.installments.find(p => p.id === ui.planId);
+      if (!current || modalRevision !== database.revision) return toast('计划已更新，请重新打开');
+      const plan = revisedSchedule(current, fields);
+      const through = approveSchedule(plan);
+      if (through === false) return;
+      const count = dueInstallments(plan, through).length;
+      const label = count ? `已补记 ${count} 期` : plan.autoDay ? `每月 ${plan.autoDay} 日自动记账`
+        : current.autoDay ? '已关闭自动记账' : '已更新分期';
+      return saveAction('updateInstallment', [ui.planId, fields, through], label, true);
+    }
     case 'advance-form': return saveAction('advanceInstallment', [ui.planId, onDay(fields.date)], '已记入分期', true);
   }
 }
@@ -567,11 +607,17 @@ async function submitForm(form) {
 async function perform(task) {
   if (busy || !ready) return;
   busy = true;
-  try { await task(); }
+  try {
+    if (syncing) await syncing;
+    await task();
+  }
   catch (error) {
     toast(message(error), false, error.name === 'QuotaExceededError');
     if (database.db) await refresh().catch(() => {});
-  } finally { busy = false; }
+  } finally {
+    busy = false;
+    if (syncQueued) sync();
+  }
 }
 
 function events() {
@@ -595,6 +641,13 @@ function events() {
   });
   document.addEventListener('input', e => {
     const t = e.target;
+    if (t.form?.id === 'plan-form' && $('schedule-hint')) {
+      const current = store.state.installments.find(p => p.id === ui.planId);
+      try {
+        const updated = revisedSchedule(current, Object.fromEntries(new FormData(t.form)));
+        $('schedule-hint').innerHTML = scheduleHint(updated, ui.mask);
+      } catch { $('schedule-hint').textContent = '请核对金额和期数'; }
+    }
     if (t.id === 'smart-capture-input') updateCapture(t.value);
     if (t.id === 'draft-merchant-input') changeName(t.value);
     if (t.id === 'query') {
@@ -617,6 +670,12 @@ function events() {
     }
     const k = t.dataset.draft;
     if (!k) return;
+    if (k === 'autoDay') {
+      draft.autoDay = Number(t.value);
+      updateAmount();
+      if (draft.autoDay) $('schedule-hint').scrollIntoView({ block: 'nearest' });
+      return;
+    }
     draft[k] = t.type === 'checkbox' ? t.checked : t.value;
     if (k === 'date' && t.value) draft.panel = '';
     if (k === 'funding') draft.cardId = '';
@@ -665,6 +724,24 @@ function events() {
   setInterval(() => { if (lastDay !== dayKey() && !document.hidden) sync(); }, 15000);
 }
 
+function hasDue(today) {
+  return store.state.installments.some(p => {
+    const day = installmentDate(p);
+    return day && day <= today;
+  });
+}
+
+async function recordDue(today) {
+  if (!hasDue(today)) return;
+  try {
+    // Check again inside a single read/write transaction against the latest ledger.
+    const rows = await database.commit('bookDueInstallments', [today], null);
+    if (rows.length) toast(`已自动记入 ${rows.length} 笔分期 · ${money(netTotal(rows), ui.mask)}`, true);
+  } catch (error) {
+    toast('分期未自动记入。' + message(error), false, error.name === 'QuotaExceededError');
+  }
+}
+
 async function refresh() {
   const now = dayKey();
   const changed = now !== lastDay;
@@ -673,11 +750,21 @@ async function refresh() {
     if (ui.date === lastDay) navigate(now);
     lastDay = now;
   }
-  if (await database.refresh() || changed) render(true);
+  const revision = database.revision;
+  await database.refresh();
+  // Don't invalidate an open form. Closing it runs any deferred check.
+  if (!ui.modal && !document.hidden) await recordDue(now);
+  if (database.revision !== revision || changed) render(true);
 }
 
 function sync() {
-  if (ready) refresh().catch(err => toast(message(err)));
+  if (!ready) return;
+  if (busy || syncing) { syncQueued = true; return; }
+  syncQueued = false;
+  syncing = refresh().catch(err => toast(message(err))).finally(() => {
+    syncing = null;
+    if (syncQueued && !busy) sync();
+  });
 }
 
 function readShortcut() {
@@ -765,6 +852,7 @@ async function boot() {
     if (raw) $('save-legacy').onclick = () => download(raw, 'vellum-original');
     return;
   }
+  await recordDue(dayKey());
   ready = true;
   events();
   render();

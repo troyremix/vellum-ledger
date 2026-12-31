@@ -172,7 +172,21 @@ html.modal-open, .modal-open body { overflow:hidden; overscroll-behavior:none }
   display:grid; grid-template-columns:minmax(0,1fr) max-content;
   padding-top:12px; border-top:1px solid var(--line); margin-top:13px;
 }
-.plan-next .primary { font-size:14px; min-height:44px }
+.plan-next button { font-size:14px; min-height:44px }
+.auto-badge {
+  flex:none; gap:5px; margin-left:auto; padding:4px 7px; border-radius:7px;
+  color:var(--accent); background:var(--soft); font-size:12px; font-weight:600;
+}
+.plan-mode .check { flex:none }
+.extra-scroll.plan-fields { max-height:284px }
+.schedule-field { padding:9px 12px; border-radius:13px; background:var(--sage); color:var(--leaf) }
+.schedule-field .row { gap:6px; font-weight:600; font-size:14px }
+.schedule-field select { flex:none; width:126px; color:var(--ink); height:42px; font-size:16px; padding:0 6px }
+.schedule-field small { margin:6px 1px 0; color:var(--secondary) }
+.schedule-field small:empty { display:none }
+.schedule-field small > b { display:block; color:var(--leaf); margin-bottom:3px; font-size:14px }
+.plan-fields .schedule-field { padding:6px 9px }
+.plan-fields .schedule-field select { height:38px }
 .next-payment { display:flex; align-items:baseline; gap:3px 8px; flex-wrap:wrap; font-size:13px; color:var(--secondary) }
 .next-payment b { font-size:17px; color:var(--ink); overflow-wrap:anywhere }
 .plan-finished b { color:var(--accent); font-size:15px }
@@ -199,7 +213,6 @@ html.modal-open, .modal-open body { overflow:hidden; overscroll-behavior:none }
 .ticket .receipt-plan .between { gap:4px }
 .plan-preview { border-radius:14px; padding:14px; background:var(--surface) }
 .plan-preview .between { flex-wrap:wrap }
-.plan-preview .next-payment { margin-top:10px }
 .plan-preview > b { color:var(--accent); font-size:18px }
 
 /* Secondary sheets */
@@ -243,7 +256,11 @@ details summary { padding-block:6px; font-size:15px; font-weight:600 }
   .credit-summary { padding:14px 12px; gap:10px }
   .credit-summary div + div { padding-left:10px }
   .credit-summary strong { font-size:18px }
-  .plan-next .primary { padding-inline:10px }
+  .plan-next button { padding-inline:10px }
+  .schedule-field select { width:113px }
+  .schedule-field .row { font-size:13px }
+  .plan-mode .choices { gap:4px }
+  .plan-mode .chip { padding-inline:7px }
   .next-payment { gap:4px }
   .plan-forecast b { font-size:14px }
   .plan-progress { font-size:12px }
