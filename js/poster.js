@@ -3,7 +3,7 @@
    Produces Xiaohongshu / iOS Share Sheet ready archival receipt posters
    ========================================================================== */
 
-import { CATEGORIES, PAYMENTS, PLATFORMS, TYPES } from './constants.js?v=4.0';
+import { CATEGORIES, PAYMENTS, PLATFORMS, TYPES } from './constants.js?v=4.1';
 
 const pigments = { credit: '#8273b9', wechat: '#38765d', alipay: '#517eaa', debit: '#c06951',
   huabei: '#ae7c3f', cash: '#85934f', other: '#61504e', unknown: '#88877f' };

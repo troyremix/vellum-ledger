@@ -1,16 +1,16 @@
-import { APP_VERSION, EDITIONS, CATEGORIES, PLATFORMS, PAYMENTS } from './constants.js?v=4.0';
-import { sound } from './sound.js?v=4.0';
-import { dayKey, onDay, shiftMonth, stripPeriod, validMoney, netTotal } from './finance.js?v=4.0';
-import { store, computeMonthSummary, previewImport, refundable } from './store.js?v=4.0';
-import { database, legacyFile } from './database.js?v=4.0';
-import { parseBackup } from './backup.js?v=4.0';
-import { parseSmartInput, inferCategory, parseBillCSV, platformOf } from './parser.js?v=4.0';
-import { exportReceiptPoster, exportMonthlyPoster } from './poster.js?v=4.0';
+import { APP_VERSION, EDITIONS, CATEGORIES, PLATFORMS, PAYMENTS } from './constants.js?v=4.1';
+import { sound } from './sound.js?v=4.1';
+import { dayKey, onDay, shiftMonth, stripPeriod, validMoney, netTotal, installmentProgress } from './finance.js?v=4.1';
+import { store, computeMonthSummary, previewImport, refundable } from './store.js?v=4.1';
+import { database, legacyFile } from './database.js?v=4.1';
+import { parseBackup } from './backup.js?v=4.1';
+import { parseSmartInput, inferCategory, parseBillCSV, platformOf } from './parser.js?v=4.1';
+import { exportReceiptPoster, exportMonthlyPoster } from './poster.js?v=4.1';
 import {
   esc, money, monthOf, header, dock, preview, searchResults, renderLedgerView,
-  renderInsightsView, renderCreditView
-} from './views.js?v=4.0';
-import { renderSheet, suggestions, draftNumbers, displayAmount } from './sheets.js?v=4.0';
+  renderInsightsView, renderCreditView, planStatus
+} from './views.js?v=4.1';
+import { renderSheet, suggestions, draftNumbers, displayAmount } from './sheets.js?v=4.1';
 
 const $ = id => document.getElementById(id);
 const sheet = $('sheet');
@@ -292,9 +292,11 @@ function afterSave(tx, edited, capture) {
   ui.tab = 'ledger';
   soundEffect('playStamp');
   render();
-  const name = tx.merchant.length > 16 ? tx.merchant.slice(0, 15) + '…' : tx.merchant;
+  const title = tx.installmentId ? stripPeriod(tx.merchant) : tx.merchant;
+  const name = title.length > 16 ? title.slice(0, 15) + '…' : title;
   const action = edited ? '已修改' : tx.type === 'refund' ? '已记退款' : '已记下';
-  toast(`${name} ${money(tx.amount, ui.mask)} · ${action}`, true);
+  const plan = tx.installmentId && store.state.installments.find(p => p.id === tx.installmentId);
+  toast(`${name} ${money(tx.amount, ui.mask)} · ${plan && !edited ? planStatus(installmentProgress(plan)) : action}`, true);
 }
 
 async function submitDraft() {
@@ -349,6 +351,10 @@ async function saveAction(operation, args, text, undo = false) {
   await database.commit(operation, args, ui.modal ? modalRevision : database.revision);
   closeSheet();
   render(true);
+  if (operation === 'advanceInstallment') {
+    const plan = store.state.installments.find(p => p.id === args[0]);
+    text = `已记第 ${plan.paidPeriods} 期 · ${planStatus(installmentProgress(plan))}`;
+  }
   toast(text, undo);
 }
 
@@ -472,7 +478,13 @@ async function action(a) {
     case 'credit':
       closeSheet();
       ui.tab = 'credit';
-      return render();
+      render();
+      if (data.instId) {
+        const plan = $('plan-' + data.instId);
+        plan?.focus({ preventScroll: true });
+        plan?.scrollIntoView({ block: 'center' });
+      }
+      return;
     case 'advance-installment':
     case 'edit-installment':
       ui.planId = data.instId;

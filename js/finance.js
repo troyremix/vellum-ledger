@@ -63,4 +63,18 @@ export function pendingInMonth(plan, ym) {
 }
 
 export const payoffMonth = plan => shiftMonth(plan.startYm, plan.periods - 1);
+
+// Progress follows the latest confirmed period, even if tracking began mid-plan.
+// Closing reminders is not evidence of repayment.
+export function installmentProgress(plan) {
+  const { paidPeriods, periods, settled } = plan;
+  const closed = settled && (plan.closed || paidPeriods < periods);
+  return {
+    remainingPeriods: closed ? null : periods - paidPeriods,
+    balance: closed ? null : remainingAmount(plan),
+    nextYm: settled ? null : shiftMonth(plan.startYm, paidPeriods),
+    nextAmount: settled ? null : periodAmount(plan, paidPeriods + 1)
+  };
+}
+
 export const stripPeriod = text => text.replace(/\s*\(第\s*\d+\/\d+\s*期\)\s*$/, '').trim();

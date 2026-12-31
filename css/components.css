@@ -147,13 +147,60 @@ html.modal-open, .modal-open body { overflow:hidden; overscroll-behavior:none }
 .frequent { display:flex; font-size:15px }
 .frequent + .frequent { border-top:1px solid var(--line) }
 .frequent small, .card-info small { margin-top:4px }
-.timeline { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:4px; align-items:end; margin:20px 0 }
-.timeline > div { text-align:center; font-size:13px }
-.timeline small { font-size:11px; overflow-wrap:anywhere }
-.timeline i { display:block; margin:6px auto; width:56%; border-radius:5px; background:var(--accent) }
-.plan, .card-info { border-top:1px solid var(--line); margin-top:14px; padding-top:10px; overflow-wrap:anywhere }
-.plan .primary { width:100%; margin-top:6px }
-.credit .between > h3 { font-size:16px }
+.card-info { border-top:1px solid var(--line); margin-top:14px; padding-top:10px; overflow-wrap:anywhere }
+
+/* Installments */
+.credit-head { margin-bottom:-6px }
+.credit-head h2 { font-size:21px }
+.credit-summary {
+  border-radius:17px; padding:16px 18px; gap:16px; background:var(--hero-bg);
+  color:var(--hero-label); font-size:13px; overflow-wrap:anywhere;
+}
+.credit-summary div + div { padding-left:16px; border-left:1px solid #ffffff38 }
+.credit-summary strong { display:block; margin-top:4px; color:var(--hero-ink); font-size:21px; letter-spacing:-.45px }
+.plan.card { padding-block:10px 15px; scroll-margin:14px }
+.plan-title { margin-bottom:7px }
+.plan-title h3 { font-size:18px }
+.plan-title .link { min-width:52px; gap:3px }
+.plan-progress, .plan-finished { font-size:13px; color:var(--secondary); text-align:left }
+.plan-progress .between, .plan-finished { flex-wrap:wrap }
+.plan-left { font-size:17px; color:var(--accent); white-space:nowrap }
+.plan-left em { font:700 32px/1.05 var(--sans); vertical-align:-2px; letter-spacing:-.6px }
+.plan-progress .period-track { margin:11px 0 }
+.plan-forecast b { font-size:15px; color:var(--ink); overflow-wrap:anywhere }
+.plan-next {
+  display:grid; grid-template-columns:minmax(0,1fr) max-content;
+  padding-top:12px; border-top:1px solid var(--line); margin-top:13px;
+}
+.plan-next .primary { font-size:14px; min-height:44px }
+.next-payment { display:flex; align-items:baseline; gap:3px 8px; flex-wrap:wrap; font-size:13px; color:var(--secondary) }
+.next-payment b { font-size:17px; color:var(--ink); overflow-wrap:anywhere }
+.plan-finished b { color:var(--accent); font-size:15px }
+.finished-plans { gap:8px; padding-block:8px }
+.finished-plans h2 { font-size:15px; color:var(--secondary) }
+.finished-plans .plan-title { margin-bottom:0 }
+.finished-plans .plan-title h3 { font-size:16px }
+.finished-plans .plan.card { padding-block:5px 12px }
+.timeline.card { padding-block:8px }
+.timeline > summary { line-height:32px }
+.timeline .row { font-size:14px; min-height:36px; gap:12px }
+.timeline .meter { flex:1 }
+.timeline .row span:first-child { min-width:36px }
+.timeline .row b { min-width:80px; text-align:right; margin-left:auto }
+.receipt-plan { margin:16px 0 0; width:100%; display:block; padding:12px; text-align:left; background:var(--soft); border-radius:12px }
+.receipt-plan > .between:first-child { margin-bottom:6px }
+.receipt-plan .period-track i:not(.done) { background:var(--border) }
+.receipt-plan .plan-left { font-size:15px }
+.receipt-plan .plan-left em { font-size:24px }
+.receipt-plan .plan-forecast b { font-size:14px }
+.receipt-plan .row { color:var(--accent); font-weight:600; font-size:13px; gap:3px; min-height:40px; margin-block:-8px }
+.receipt-plan .next-payment { margin-top:6px }
+.receipt-plan .next-payment b { font-size:14px }
+.ticket .receipt-plan .between { gap:4px }
+.plan-preview { border-radius:14px; padding:14px; background:var(--surface) }
+.plan-preview .between { flex-wrap:wrap }
+.plan-preview .next-payment { margin-top:10px }
+.plan-preview > b { color:var(--accent); font-size:18px }
 
 /* Secondary sheets */
 .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:18px }
@@ -193,6 +240,16 @@ details summary { padding-block:6px; font-size:15px; font-weight:600 }
 .barcode { display:block; margin:auto; width:60%; height:27px; opacity:.65; background:repeating-linear-gradient(90deg,currentColor 0 1px,transparent 1px 3px,currentColor 3px 6px,transparent 6px 8px,currentColor 8px 10px,transparent 10px 13px) }
 @media (max-width:359px) {
   .card { padding:13px }
+  .credit-summary { padding:14px 12px; gap:10px }
+  .credit-summary div + div { padding-left:10px }
+  .credit-summary strong { font-size:18px }
+  .plan-next .primary { padding-inline:10px }
+  .next-payment { gap:4px }
+  .plan-forecast b { font-size:14px }
+  .plan-progress { font-size:12px }
+  .plan-left { font-size:15px }
+  .plan-left em { font-size:28px }
+  .ticket { padding-inline:12px }
   .settings { padding:11px }
   .actions { display:grid; grid-template-columns:1fr 1fr }
   .editions .chip { font-size:12px }

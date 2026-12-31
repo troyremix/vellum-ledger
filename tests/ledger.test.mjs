@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { parseSmartInput as parse, parseBillCSV, SAMPLE_BILL_CSV, safeEvalArithmetic, itemParts } from '../js/parser.js';
 import { LedgerStore, computeMonthSummary, previewImport, refundable, computeInstallmentWaterfall } from '../js/store.js';
 import { validateRelations, parseBackup } from '../js/backup.js';
-import { dayKey, onDay, payoffMonth, remainingAmount, makePlan, periodAmount, cents } from '../js/finance.js';
+import { dayKey, onDay, payoffMonth, remainingAmount, makePlan, periodAmount, cents, installmentProgress } from '../js/finance.js';
 
 const synthetic = csv => parseBillCSV(new TextEncoder().encode(csv));
 const date = onDay('2026-12-27');
@@ -107,6 +107,47 @@ test('首笔是第 11 期，结清月份不会随页面打开时间变化', () =
   db.advanceInstallment(plan.id, onDay('2027-02-03'));
   assert.equal(computeMonthSummary(db.state, 2027, 1).remainingUnbookedInst, 0);
   assert.equal(db.advanceInstallment(plan.id), null);
+});
+
+test('从第 3 期开始记，剩余进度按已确认期数计算，跨年不自动减少', () => {
+  const db = new LedgerStore();
+  add(db, '耳机 1200 分12期 第3期');
+  const [p] = db.state.installments;
+  const progress = { remainingPeriods: 9, balance: 900, nextYm: '2027-01', nextAmount: 100 };
+  assert.deepEqual(installmentProgress(p), progress);
+  assert.equal(payoffMonth(p), '2027-09');
+  assert.equal(computeMonthSummary(db.state, 2027, 4).remainingUnbookedInst, 100);
+  assert.deepEqual(installmentProgress(p), progress);
+  assert.equal(db.state.transactions.length, 1);
+  const fourth = db.advanceInstallment(p.id, onDay('2027-01-02'));
+  assert.deepEqual(installmentProgress(p), { ...progress, remainingPeriods: 8, balance: 800, nextYm: '2027-02' });
+  db.deleteTransaction(fourth.id);
+  assert.deepEqual(installmentProgress(p), progress);
+  db.updateInstallment(p.id, { title: '耳机', periods: 6, monthlyAmount: 120 });
+  assert.deepEqual(installmentProgress(p), { ...progress, remainingPeriods: 3, balance: 360, nextAmount: 120 });
+});
+
+test('剩余金额含手续费和分摊尾差，最后一期结束后不再显示下期', () => {
+  const db = new LedgerStore();
+  add(db, '100 耳机 分3期 费率1%');
+  const [p] = db.state.installments;
+  assert.deepEqual(installmentProgress(p), { remainingPeriods: 2, balance: 68.67, nextYm: '2027-01', nextAmount: 34.33 });
+  db.advanceInstallment(p.id);
+  assert.deepEqual(installmentProgress(p), { remainingPeriods: 1, balance: 34.34, nextYm: '2027-02', nextAmount: 34.34 });
+  db.advanceInstallment(p.id);
+  assert.deepEqual(installmentProgress(p), { remainingPeriods: 0, balance: 0, nextYm: null, nextAmount: null });
+});
+
+test('关闭提醒不等于还清，提前结清和最终一期都没有待记金额', () => {
+  for (const book of [true, false]) {
+    const db = new LedgerStore();
+    add(db, '耳机 100 分3期');
+    const [p] = db.state.installments;
+    db.settleInstallment(p.id, book, date);
+    const value = book ? 0 : null;
+    assert.deepEqual(installmentProgress(p), { remainingPeriods: value, balance: value, nextYm: null, nextAmount: null });
+    assert.equal(computeMonthSummary(db.state, 2027, 0).remainingUnbookedInst, 0);
+  }
 });
 
 test('改名、删除旧流水不回退，删除最后一笔恢复可记期数', () => {

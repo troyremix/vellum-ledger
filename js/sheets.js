@@ -1,10 +1,13 @@
-import { APP_VERSION, EDITIONS, CATEGORIES, PAYMENTS, PLATFORMS, TYPES } from './constants.js?v=4.0';
-import { dayKey, makePlan, periodAmount, remainingAmount, netTotal } from './finance.js?v=4.0';
-import { safeEvalArithmetic } from './parser.js?v=4.0';
-import { backupInfo } from './backup.js?v=4.0';
-import { computeMonthSummary, refundable } from './store.js?v=4.0';
-import { esc, money, dayLabel, monthOf, monthLabel, searchResults, renderCalendar, timeOf } from './views.js?v=4.0';
-import { icon } from './icons.js?v=4.0';
+import { APP_VERSION, EDITIONS, CATEGORIES, PAYMENTS, PLATFORMS, TYPES } from './constants.js?v=4.1';
+import { cents, yuan, dayKey, makePlan, periodAmount, installmentProgress, netTotal } from './finance.js?v=4.1';
+import { safeEvalArithmetic } from './parser.js?v=4.1';
+import { backupInfo } from './backup.js?v=4.1';
+import { computeMonthSummary, refundable } from './store.js?v=4.1';
+import {
+  esc, money, dayLabel, monthOf, monthLabel, searchResults, renderCalendar, timeOf,
+  afterPeriod, installmentItem, planProgress, nextPayment
+} from './views.js?v=4.1';
+import { icon } from './icons.js?v=4.1';
 
 const closeButton = `<button class="icon-btn close" data-action="close-modal" aria-label="关闭">${icon('close', 21)}</button>`;
 const options = (list, current) => Object.entries(list).map(([k, v]) =>
@@ -26,7 +29,14 @@ export function draftNumbers(d) {
 export function displayAmount(d) {
   const { amount, base, plan } = draftNumbers(d);
   let label = d.isInst ? (d.monthly ? '每期月供' : '商品总价') : d.installmentId ? '本期金额' : '金额';
-  if (plan) label += ` · 第 ${plan.currentPeriod}/${plan.periods} 期，合计 ${money(plan.totalAmount)}${plan.feeRate ? ' 不含手续费' : ''}`;
+  if (d.isInst) {
+    const total = Number(d.periods), current = Number(d.currentPeriod);
+    if (!Number.isInteger(total) || total < 2 || total > 36) label += ' · 总期数需为 2 至 36 期';
+    else if (!Number.isInteger(current) || current < 1 || current > total) label += ` · 本次请选择第 1 至 ${total} 期`;
+    else label += ` · 第 ${current}/${total} 期 · ${afterPeriod(current, total)}`;
+    if (plan && d.monthly) label += ' · 合计 ' + money(plan.totalAmount);
+    if (plan?.feeRate) label += '（不含手续费）';
+  }
   const calc = /[+-]/.test(d.expr);
   const shown = !calc && base && d.expr.includes('.') ? base.toFixed(2) : d.expr || '0';
   const text = (d.editId ? '保存' : '记下') + (amount ? ' ' + money(amount) : '');
@@ -81,7 +91,7 @@ function planFields(d) {
       ${field('本次第几期', `<input type="number" inputmode="numeric" min="1" max="36" data-draft="currentPeriod" value="${esc(d.currentPeriod)}">`)}
       ${d.monthly ? '' : field('每期费率 %', `<input type="number" step="0.01" min="0" max="100" inputmode="decimal" data-draft="feeRate" value="${esc(d.feeRate)}">`)}
     </div>
-    <small>只记所选期数，当天计入本期月供。后续在「统计 → 分期与卡片」确认。</small>
+    <small>只记本期月供。下次点底部「分期」继续记。</small>
   </div>`;
 }
 
@@ -138,7 +148,7 @@ export function renderKeypadSheet(state, d) {
     </div>
     <div class="entry-fields">
       <div class="between amount-caption">
-        <span id="amount-label">${v.label}</span>
+        <span id="amount-label" aria-live="polite">${v.label}</span>
         <button class="link" id="clear-amount" data-action="clear-amount" ${d.expr ? '' : 'hidden'}>清空</button>
       </div>
       <div id="pad-amount" aria-live="polite">${v.html}</div>
@@ -163,9 +173,12 @@ export function renderKeypadSheet(state, d) {
     </div>`;
 }
 
-function receipt(tx, state) {
+function receipt(tx, state, hide) {
   const date = new Date(tx.date);
   const card = state.cards.find(c => c.id === tx.cardId);
+  const plan = state.installments.find(p => p.id === tx.installmentId);
+  const inst = plan && installmentItem(tx);
+  const progress = plan && { ...plan, ...installmentProgress(plan) };
   const origin = state.transactions.find(t => t.id === tx.refundOf);
   const available = tx.type === 'expense' && refundable(state, tx.id);
   const rows = [
@@ -175,14 +188,22 @@ function receipt(tx, state) {
     ['支付方式', PAYMENTS[tx.payment]],
     ['实际扣款', PAYMENTS[tx.funding]],
     ['卡片', card && card.name + ' · ' + card.last4],
-    ['优惠', tx.couponSaved > 0 && money(tx.couponSaved)],
+    ['优惠', tx.couponSaved > 0 && money(tx.couponSaved, hide)],
     ['关联原单', origin?.merchant],
-    ['已退款', tx.type === 'expense' && available < tx.amount && money(tx.amount - available)],
+    ['已退款', tx.type === 'expense' && available < tx.amount && money(tx.amount - available, hide)],
     ['备注', tx.note && tx.note !== '智能解析入账' && tx.note]
   ];
   return `${tx.review === 'installment' ? '<p class="danger">旧版分期期数重复或计划有变动。金额已保留，请核对后修改保存，或删除重复流水。</p>' : ''}<div class="ticket">
-    <span class="muted">素笺\u3000·\u3000${TYPES[tx.type]}</span>
-    <h2>${esc(tx.merchant)}</h2><strong>${money(tx.amount)}</strong>
+    <span class="muted">素笺\u3000·\u3000${plan ? '分期支出' : TYPES[tx.type]}</span>
+    <h2>${esc(inst?.name ?? tx.merchant)}</h2><strong>${money(tx.amount, hide)}</strong>
+    ${plan ? `<section class="receipt-plan">
+      <div class="between">
+        <b>${inst.payoff ? '本笔提前结清' : '本笔第 ' + tx.installmentMeta.current + ' 期'}</b>
+        <button class="row" data-action="credit" data-inst-id="${plan.id}">查看分期 ${icon('right', 14)}</button>
+      </div>
+      ${planProgress(progress, hide)}
+      ${plan.settled ? '' : nextPayment(progress, hide)}
+    </section>` : ''}
     <dl>${rows.filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
     <span class="barcode"></span>
   </div>
@@ -257,13 +278,14 @@ function info(state, title) {
 export function renderSheet(state, ui, draft, hasBackup) {
   const sheet = (name, body) => `<div class="between sheet-head"><h2 id="sheet-title">${name}</h2>${closeButton}</div>
     <div class="sheet-scroll">${body}</div>`;
-  const plan = state.installments.find(p => p.id === ui.planId);
+  const current = state.installments.find(p => p.id === ui.planId);
+  const plan = current && { ...current, ...installmentProgress(current) };
   switch (ui.modal) {
     case 'keypad': return renderKeypadSheet(state, draft);
     case 'settings': return sheet('设置', settings(state, ui, hasBackup));
     case 'inspector': {
       const t = state.transactions.find(tx => tx.id === ui.txId);
-      return sheet('账单小票', t ? receipt(t, state) : '该笔记录已移除');
+      return sheet('账单小票', t ? receipt(t, state, ui.mask) : '该笔记录已移除');
     }
     case 'search': return sheet('搜索账单', `
       <input type="search" id="query" class="block" placeholder="搜品名、商家、金额或支付方式" aria-label="搜索条件" value="${esc(ui.query)}">
@@ -291,20 +313,26 @@ export function renderSheet(state, ui, draft, hasBackup) {
         ${field('还款日', '<input name="dueDay" inputmode="numeric" type="number" min="1" max="28" value="28" required>')}
       </div>${submit('添加卡片')}</form>`);
     case 'advance': return sheet('确认记入分期', `<form class="stack" id="advance-form">
-      <p>${esc(plan.title)} · 第 ${plan.paidPeriods + 1}/${plan.periods} 期 · ${money(periodAmount(plan, plan.paidPeriods + 1))}</p>
+      <section class="plan-preview stack">
+        <h3>${esc(plan.title)}</h3>
+        <div class="between"><span>第 ${plan.paidPeriods + 1} 期 · ${monthLabel(plan.nextYm)}</span><b>${money(plan.nextAmount, ui.mask)}</b></div>
+        <b>${afterPeriod(plan.paidPeriods + 1, plan.periods)}${plan.remainingPeriods > 1
+          ? ' · ' + money(yuan(cents(plan.balance) - cents(plan.nextAmount)), ui.mask) : ''}</b>
+      </section>
       ${field('入账日期', `<input name="date" type="date" required value="${dayKey()}">`)}
       ${submit('确认记入')}</form>`);
     case 'plan': return sheet('管理分期', `<div class="stack">
+      <section class="plan-preview">${planProgress(plan, ui.mask)}${plan.settled ? '' : nextPayment(plan, ui.mask)}</section>
       <form class="stack" id="plan-form">
         ${field('计划名称', `<input name="title" maxlength="100" required value="${esc(plan.title)}">`)}
         ${plan.settled ? '' : `<div class="columns">
           ${field('每期金额', `<input type="number" name="monthlyAmount" value="${plan.monthlyAmount}" step="0.01" min="0.01" required>`)}
           ${field('总期数', `<input type="number" name="periods" min="${Math.max(2, plan.paidPeriods)}" max="36" value="${plan.periods}" required>`)}
         </div>
-        <small>已记至第 ${plan.paidPeriods} 期。修改金额或期数会改为等额月供，保留历史流水金额。</small>`}
+        <small>修改金额或期数会改为等额月供，保留历史流水金额。</small>`}
         ${submit('保存修改')}
       </form>
-      ${plan.settled ? '' : `${button('payoff', '今天提前还款并记入 ' + money(remainingAmount(plan)))}
+      ${plan.settled ? '' : `${button('payoff', '今天提前还款并记入 ' + money(plan.balance, ui.mask))}
         ${button('settle-installment', '只关闭计划，不记支出')}`}
       ${button('delete-installment', '移除计划，保留流水', 'danger')}
     </div>`);

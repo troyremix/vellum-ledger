@@ -1,8 +1,10 @@
-import { CATEGORIES, PAYMENTS, PLATFORMS, TYPES } from './constants.js?v=4.0';
-import { yuan, netCents, netTotal, dayKey, monthKey, pad, periodAmount, remainingAmount, payoffMonth } from './finance.js?v=4.0';
-import { icon, pattern } from './icons.js?v=4.0';
-import { itemParts } from './parser.js?v=4.0';
-import { computeMonthSummary, computeCardGraceInfo, computeInstallmentWaterfall } from './store.js?v=4.0';
+import { CATEGORIES, PAYMENTS, PLATFORMS, TYPES } from './constants.js?v=4.1';
+import {
+  cents, yuan, netCents, netTotal, dayKey, monthKey, pad, installmentProgress, payoffMonth, stripPeriod
+} from './finance.js?v=4.1';
+import { icon, pattern } from './icons.js?v=4.1';
+import { itemParts } from './parser.js?v=4.1';
+import { computeMonthSummary, computeCardGraceInfo, computeInstallmentWaterfall } from './store.js?v=4.1';
 
 export const esc = v => String(v ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')
   .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
@@ -40,7 +42,7 @@ export function dock(ui) {
     `<button data-nav-tab="${key}" class="dock-tab row" ${ui.tab === key ? 'aria-current="page"' : ''}>
       ${icon(symbol)}${label}</button>`;
   return `<nav class="dock-bar between" aria-label="主导航">
-    ${tab('ledger', '账本', 'slip')}${tab('insights', '统计', 'insight')}
+    ${tab('ledger', '账本', 'slip')}${tab('insights', '统计', 'insight')}${tab('credit', '分期', 'card')}
     <button class="dock-fab row primary" data-action="open-keypad">${icon('plus')}记一笔</button>
   </nav>`;
 }
@@ -98,6 +100,10 @@ function hero(s, ui) {
   </section>`;
 }
 
+export function afterPeriod(current, total) {
+  return current === total ? '记完即结清' : `记后还剩 ${total - current} 期`;
+}
+
 export function preview(parsed, raw, date) {
   if (!raw.trim()) return '';
   if (!parsed) return `<button class="preview-note" data-action="edit-capture">补充金额或品名 ${icon('right', 16)}</button>`;
@@ -105,7 +111,9 @@ export function preview(parsed, raw, date) {
     `<button class="chip" data-action="choose-amount" data-index="${i}">${money(n)}</button>`).join('')}</div>`;
   const plan = parsed.installmentPlan;
   const method = [PLATFORMS[parsed.platform], parsed.payment !== 'unknown' && PAYMENTS[parsed.payment]].filter(Boolean);
-  const detail = [dayLabel(date), ...method, plan ? `第 ${plan.currentPeriod}/${plan.periods} 期` : TYPES[parsed.type]];
+  const detail = [dayLabel(date), ...method, plan
+    ? `分期 · 第 ${plan.currentPeriod}/${plan.periods} 期 · ${afterPeriod(plan.currentPeriod, plan.periods)}`
+    : TYPES[parsed.type]];
   return `<div class="preview between">
     <button class="preview-edit" data-action="edit-capture">
       <span>${esc(parsed.merchant)} · <strong>${money(parsed.amount)}</strong> ${icon('pencil', 14)}</span>
@@ -128,7 +136,6 @@ function quickBar(ui) {
 
 function glyph(t) {
   if (t.type !== 'expense') return t.type === 'income' ? 'wallet' : t.type;
-  if (t.installmentId) return 'card';
   if (t.merchant.includes('饭团')) return 'rice';
   if (t.category === 'coffee' || /咖啡|美式|拿铁/.test(t.merchant)) return 'coffee';
   if (/麦当劳|肯德基|汉堡/.test(t.merchant)) return 'burger';
@@ -136,18 +143,64 @@ function glyph(t) {
     health: 'health', living: 'home', entertainment: 'film' })[t.category] || 'slip';
 }
 
-export function txRow(tx, hide = false, showDay = false) {
+function plansById(state) {
+  return new Map(state.installments.map(p => [p.id, { ...p, ...installmentProgress(p) }]));
+}
+
+function activePlans(plans) {
+  return [...plans.values()].filter(p => !p.settled).sort((a, b) =>
+    a.nextYm.localeCompare(b.nextYm) || a.remainingPeriods - b.remainingPeriods);
+}
+
+export function planStatus(p) {
+  if (p.remainingPeriods === null) return '已关闭';
+  if (!p.remainingPeriods) return '已结清';
+  return `还剩 ${p.remainingPeriods} 期`;
+}
+
+function periodTrack(p) {
+  return `<span class="period-track" role="progressbar" aria-label="分期进度" aria-valuemin="0"
+    aria-valuenow="${p.paidPeriods}" aria-valuemax="${p.periods}"
+    aria-valuetext="已记至第 ${p.paidPeriods} 期，共 ${p.periods} 期">
+    ${'<i class="done"></i>'.repeat(p.paidPeriods)}${'<i></i>'.repeat(p.periods - p.paidPeriods)}
+  </span>`;
+}
+
+export function installmentItem(tx) {
+  const name = stripPeriod(tx.merchant);
+  const suffix = ' · 提前结清';
+  const payoff = tx.source === 'installment' && tx.installmentMeta?.current === tx.installmentMeta?.total &&
+    name.endsWith(suffix);
+  return { name: payoff ? name.slice(0, -suffix.length) : name, payoff };
+}
+
+export function txRow(tx, hide = false, showDay = false, plan) {
   const when = new Date(tx.date);
-  const { item, shop, platform } = itemParts(tx);
+  const inst = plan && installmentItem(tx);
+  const { item, shop, platform } = itemParts(inst ? { ...tx, merchant: inst.name } : tx);
   const who = shop && shop !== item ? shop : platform && platform !== item ? platform : '';
-  const symbol = glyph(tx);
   const sign = tx.type === 'expense' ? '−' : tx.type === 'transfer' ? '' : '+';
-  const tag = tx.type !== 'expense' ? TYPES[tx.type] : tx.installmentMeta ? '分期' : '';
+  const meta = tx.installmentMeta;
+  const tag = tx.type !== 'expense' ? TYPES[tx.type] : meta ? '分期' : '';
   const details = [tag, who || (!tag && CATEGORIES[tx.category]), showDay && dayLabel(dayKey(when)), timeOf(when)];
+  const amount = `<strong class="tx-money ${tx.type} ${tx.amount >= 1000000 ? 'wide' : ''}">${hide ? '••••' : sign + formatMoney(tx.amount)}</strong>`;
+  if (plan) {
+    const period = inst.payoff ? '提前结清' : `第 ${meta.current}/${meta.total} 期`;
+    const historical = !plan.settled && meta.current < plan.paidPeriods;
+    return `<button class="tx-card tx-plan" data-action="inspect-tx" data-tx-id="${tx.id}">
+      <span class="glyph">${icon('card', 21)}</span>
+      <span class="tx-copy"><b>${esc(item)}</b>
+        <small><span class="period-tag">分期 · ${period}</span> ${esc(details.slice(1).filter(Boolean).join(' · '))}</small>
+      </span>
+      <span class="tx-plan-amount">${amount}<span>${historical ? '现在' : ''}${planStatus(plan)}</span></span>
+      ${plan.settled ? '' : periodTrack(plan)}
+    </button>`;
+  }
+  const symbol = glyph(tx);
   return `<button class="tx-card row" data-action="inspect-tx" data-tx-id="${tx.id}">
     <span class="glyph ${symbol}">${icon(symbol, 21)}</span>
     <span class="tx-copy"><b>${esc(item)}</b><small>${esc(details.filter(Boolean).join('\u3000'))}</small></span>
-    <strong class="tx-money ${tx.type} ${tx.amount >= 1000000 ? 'wide' : ''}">${hide ? '••••' : sign + formatMoney(tx.amount)}</strong>
+    ${amount}
   </button>`;
 }
 
@@ -159,7 +212,7 @@ export function matches(t, group, value) {
   return t[group] === value;
 }
 
-function ledgerList(s, ui) {
+function ledgerList(s, ui, plans) {
   let txs = s.txs;
   if (ui.dayOnly) txs = txs.filter(t => dayKey(new Date(t.date)) === ui.date);
   if (ui.filter) txs = txs.filter(t => matches(t, ui.filter.group, ui.filter.value));
@@ -183,7 +236,7 @@ function ledgerList(s, ui) {
     return `<section class="day-group">
       <div class="between day-title"><h2>${dayLabel(day)}</h2>
       <span>${list.length} 笔${noSubtotal ? '' : '\u3000' + money(netTotal(list), ui.mask)}</span></div>
-      ${list.map(t => txRow(t, ui.mask)).join('')}
+      ${list.map(t => txRow(t, ui.mask, false, plans.get(t.installmentId))).join('')}
     </section>`;
   }).join('') || empty);
 }
@@ -202,32 +255,59 @@ function notices(s, ui) {
       <span>预算${over ? '超支' : '剩余'} ${money(Math.abs(s.remaining), ui.mask)}</span>
       ${ui.mask ? '' : `<span>已用 ${s.spentPct}%</span>`}</button>`);
   }
-  if (s.remainingUnbookedInst > 0 && monthOf(ui) === nowYM()) {
+  if (ui.tab === 'insights' && s.remainingUnbookedInst > 0 && monthOf(ui) === nowYM()) {
     items.push(`<button data-action="credit" class="notice between">本月待记分期 ${money(s.remainingUnbookedInst, ui.mask)} ${icon('right', 16)}</button>`);
   }
   return items.join('');
 }
 
+function nextLabel(ym, current = nowYM()) {
+  if (ym === current) return '本月待记';
+  const label = ym.slice(0, 4) === current.slice(0, 4) ? Number(ym.slice(5)) + ' 月' : monthLabel(ym);
+  return ym < current ? label + '待核对' : '下期 ' + label;
+}
+
+function planNotice(plans, s, ui) {
+  if (monthOf(ui) !== nowYM()) return '';
+  const active = activePlans(plans);
+  if (!active.length) return '';
+  const first = active[0];
+  const next = active.filter(p => p.nextYm === first.nextYm).reduce((sum, p) => sum + cents(p.nextAmount), 0);
+  const reminder = s.remainingUnbookedInst > 0
+    ? '本月待记 ' + money(s.remainingUnbookedInst, ui.mask)
+    : nextLabel(first.nextYm) + ' · ' + money(yuan(next), ui.mask);
+  return `<button class="plan-notice" data-action="credit">
+    <span class="between">
+      <b class="row">${icon('card', 17)}分期${active.length > 1 ? ' · 共 ' + active.length + ' 笔' : ''}</b>
+      <span class="row">${reminder} ${icon('right', 15)}</span>
+    </span>
+    <span class="plan-peek">${active.slice(0, 2).map(p =>
+      `<span class="between"><span>${esc(p.title)}</span><b>${planStatus(p)}</b></span>`).join('')}</span>
+  </button>`;
+}
+
 export function renderLedgerView(state, ui) {
   const s = computeMonthSummary(state, ui.year, ui.month);
+  const plans = plansById(state);
   return `<div class="ledger-grid">
-    <div class="overview">${hero(s, ui)}${notices(s, ui)}
+    <div class="overview">${hero(s, ui)}${notices(s, ui)}${planNotice(plans, s, ui)}
       <aside class="tablet-calendar">${renderCalendar(state, monthOf(ui), ui.date)}</aside>
     </div>
-    <div class="journal">${quickBar(ui)}${ledgerList(s, ui)}</div>
+    <div class="journal">${quickBar(ui)}${ledgerList(s, ui, plans)}</div>
   </div>`;
 }
 
 export function searchResults(state, ui) {
   const q = ui.query.trim().toLowerCase();
+  const plans = plansById(state);
   const items = state.transactions.filter(t => {
     const keywords = [t.merchant, PLATFORMS[t.platform], PAYMENTS[t.payment], PAYMENTS[t.funding], CATEGORIES[t.category],
-      TYPES[t.type], dayKey(new Date(t.date)), t.amount, t.note].filter(Boolean).join(' ').toLowerCase();
+      TYPES[t.type], t.installmentId && '分期', dayKey(new Date(t.date)), t.amount, t.note].filter(Boolean).join(' ').toLowerCase();
     return q.split(/\s+/).every(k => keywords.includes(k));
   }).sort((a, b) => new Date(b.date) - new Date(a.date));
   const shown = items.slice(0, ui.limit);
   return `<p class="muted">全部月份 · ${items.length} 笔 · 净支出 ${money(netTotal(items), ui.mask)}</p>
-    ${shown.map(t => txRow(t, ui.mask, true)).join('')}
+    ${shown.map(t => txRow(t, ui.mask, true, plans.get(t.installmentId))).join('')}
     ${shown.length < items.length ? '<button class="link" data-action="more-results">查看更多</button>' : ''}`;
 }
 
@@ -303,32 +383,79 @@ export function renderInsightsView(state, ui) {
   </div></div>`;
 }
 
+export function planProgress(p, hide) {
+  if (p.settled) return `<div class="between plan-finished">
+    <b>${planStatus(p)}</b>
+    <span>${p.remainingPeriods === null ? '关闭时记至第 ' + p.paidPeriods + ' 期 · ' : ''}共 ${p.periods} 期</span>
+  </div>`;
+  const end = payoffMonth(p);
+  return `<div class="plan-progress">
+    <div class="between">
+      <b class="plan-left">还剩 <em>${p.remainingPeriods}</em> 期</b>
+      <span>已记至第 ${p.paidPeriods} 期 · 共 ${p.periods} 期</span>
+    </div>
+    ${periodTrack(p)}
+    <div class="between plan-forecast">
+      <b>剩余 ${money(p.balance, hide)}</b>
+      <span>${end < nowYM() ? '原定' : '预计'} ${monthLabel(end)}还清</span>
+    </div>
+  </div>`;
+}
+
+export function nextPayment(p, hide) {
+  return `<span class="next-payment"><span>${nextLabel(p.nextYm)}</span><b>${money(p.nextAmount, hide)}</b></span>`;
+}
+
+function planCard(p, hide) {
+  const manage = `<button class="link" data-action="edit-installment" data-inst-id="${p.id}"
+    aria-label="管理分期，${esc(p.title)}">管理 ${icon('right', 14)}</button>`;
+  return `<article class="plan card" id="plan-${p.id}" tabindex="-1">
+    <div class="between plan-title"><h3>${esc(p.title)}</h3>${manage}</div>
+    ${planProgress(p, hide)}
+    ${p.settled ? '' : `<div class="between plan-next">
+      ${nextPayment(p, hide)}
+      <button class="primary" data-action="advance-installment" data-inst-id="${p.id}"
+        aria-label="记入第 ${p.paidPeriods + 1} 期，${esc(p.title)}">记入第 ${p.paidPeriods + 1} 期</button>
+    </div>`}
+  </article>`;
+}
+
+function creditSummary(active, timeline, hide) {
+  const balance = yuan(active.reduce((n, p) => n + cents(p.balance), 0));
+  return `<section class="credit-summary columns" aria-label="进行中的分期">
+    <div><span>剩余总额 · ${active.length} 笔</span><strong>${money(balance, hide)}</strong></div>
+    <div><span>本月待记</span><strong>${money(timeline[0].total, hide)}</strong></div>
+  </section>`;
+}
+
+function creditTimeline(timeline, hide) {
+  const max = Math.max(...timeline.map(m => m.total));
+  if (!max) return '';
+  return `<details class="card timeline"><summary>未来半年待记</summary>
+    ${timeline.map(m => `<div class="row"><span>${m.label}</span>
+      ${hide ? '' : `<span class="meter"><i style="width:${m.total / max * 100}%"></i></span>`}
+      <b>${money(m.total, hide)}</b></div>`).join('')}
+  </details>`;
+}
+
 export function renderCreditView(state, ui) {
-  const active = state.installments.filter(p => !p.settled);
+  const plans = plansById(state);
+  const active = activePlans(plans);
+  const finished = [...plans.values()].filter(p => p.settled);
   const timeline = computeInstallmentWaterfall(active);
-  const max = Math.max(1, ...timeline.map(m => m.total));
   const grace = state.cards.map(c => computeCardGraceInfo(c)).sort((a, b) => b.graceDays - a.graceDays);
   return `<div class="stack credit">
-    <div class="between"><button class="link" data-nav-tab="insights">${icon('left', 18)}统计</button>
-      <button class="link" data-action="open-installment-keypad">${icon('plus', 17)}记分期</button></div>
-    <section class="card">
-      <h2>分期计划</h2>
-      ${active.length ? `<p class="muted">未来半年待记 · 已记入的期数不再计入</p>
-        <div class="timeline">${timeline.map(m => `<div><small>${money(m.total, ui.mask)}</small>
-        <i style="height:${Math.round(m.total / max * 60) + 2}px"></i>${m.label}</div>`).join('')}</div>` :
-        '<p class="muted">暂无进行中的分期。</p>'}
-      ${state.installments.map(p => {
-        const amount = periodAmount(p, p.paidPeriods + 1);
-        return `<article class="plan"><div class="between"><h3>${esc(p.title)}</h3>
-          <button class="link" data-action="edit-installment" data-inst-id="${p.id}">更多 ···</button></div>
-          <p>已记至 ${p.paidPeriods}/${p.periods} 期 · ${p.settled ? (p.closed ? '已关闭' : '已结清') :
-            `${payoffMonth(p).replace('-', ' 年 ')} 月还清`}</p>
-          ${p.settled ? '' : `<div class="meter"><i style="width:${p.paidPeriods / p.periods * 100}%"></i></div>
-            <p class="muted">剩余 ${money(remainingAmount(p), ui.mask)} · 下期 ${money(amount, ui.mask)}</p>
-            <button class="primary" data-action="advance-installment" data-inst-id="${p.id}">记入第 ${p.paidPeriods + 1} 期</button>`}
-        </article>`;
-      }).join('')}
-    </section>
+    <div class="between credit-head">
+      <h2 class="row">分期计划<button class="icon-btn" data-action="toggle-mask" aria-label="${ui.mask ? '显示' : '隐藏'}账本金额">
+        ${icon(ui.mask ? 'eyeOff' : 'eye', 18)}</button></h2>
+      <button class="link" data-action="open-installment-keypad">${icon('plus', 17)}记分期</button>
+    </div>
+    ${active.length ? `${creditSummary(active, timeline, ui.mask)}
+      ${active.map(p => planCard(p, ui.mask)).join('')}
+      ${creditTimeline(timeline, ui.mask)}`
+    : '<p class="muted">暂无进行中的分期。</p>'}
+    ${finished.length ? `<section class="stack finished-plans"><h2>已结束 · ${finished.length} 笔</h2>
+      ${finished.map(p => planCard(p, ui.mask)).join('')}</section>` : ''}
     <section class="card">
       <div class="between"><h2>信用卡</h2><button class="link" data-action="open-add-card">添加卡片</button></div>
       ${grace.map(({ card, graceDays, dueLabel }) => `<div class="between card-info">

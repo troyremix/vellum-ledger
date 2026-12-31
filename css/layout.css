@@ -10,7 +10,7 @@
 .tablet-calendar { display:none }
 .dock-wrap { z-index:4; position:fixed; bottom:0; left:0; right:0; border-top:1px solid var(--line); background:var(--paper) }
 .dock-bar { height:calc(var(--dock-height) - 1px); padding:12px calc(var(--side) + 5px) max(18px,var(--bottom)) }
-.dock-tab { gap:6px; font-size:14px; font-weight:500; color:var(--muted); min-height:48px; justify-content:center }
+.dock-tab { gap:5px; font-size:14px; font-weight:500; color:var(--muted); min-height:48px; justify-content:center }
 .dock-tab[aria-current] { color:var(--accent); font-weight:700 }
 .dock-fab { min-height:50px; font-size:16px; padding-inline:23px; gap:8px; border-radius:16px }
 .loading { text-align:center; color:var(--muted); margin-top:24vh }
@@ -41,6 +41,18 @@
   width:100%; padding:0 8px; min-height:42px; font-size:13px; color:var(--accent);
   margin-top:4px; border-bottom:1px solid var(--line);
 }
+.plan-notice {
+  display:block; width:100%; padding:10px 15px 11px; margin-top:12px; text-align:left;
+  border-radius:15px; background:var(--sage); color:var(--leaf);
+}
+.plan-notice > .between { font-size:13px }
+.plan-notice .row { gap:6px; overflow-wrap:anywhere }
+.plan-notice b { flex:none; white-space:nowrap }
+.plan-peek { display:flex; margin-top:6px; gap:12px; color:var(--ink) }
+.plan-peek > .between { flex:1; gap:5px; font-size:14px }
+.plan-peek > .between + .between { border-left:1px solid color-mix(in srgb,var(--leaf) 28%,transparent); padding-left:12px }
+.plan-peek .between > span { text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
+.plan-peek b { color:var(--leaf); font-size:15px }
 #quick-bar { margin:0 1px; background:var(--surface); border:1px solid var(--border); border-radius:14px }
 #quick-bar:focus-within { border-color:var(--accent) }
 .quick { min-height:46px; padding:0 9px 0 15px; gap:10px; color:var(--muted) }
@@ -67,6 +79,20 @@
 .tx-copy small { font-size:12.5px; margin-top:3px; line-height:1.5 }
 .tx-money { font-size:18px; letter-spacing:-.35px; text-align:right; white-space:nowrap }
 .tx-money.wide { font-size:15px }
+.tx-plan {
+  display:grid; grid-template-columns:36px minmax(0,1fr) auto;
+  align-items:center; row-gap:7px; padding-block:11px;
+}
+.tx-plan .period-tag {
+  display:inline-block; padding:1px 5px; margin-right:3px; border-radius:5px; font-weight:600;
+  background:var(--sand); color:var(--gold); font-size:12px;
+}
+.tx-plan-amount { text-align:right }
+.tx-plan-amount > span { display:block; font-size:13px; font-weight:600; color:var(--accent); margin-top:2px }
+.period-track { display:flex; gap:3px; height:9px }
+.period-track i { flex:1; background:var(--line); border-radius:3px }
+.period-track i.done { background:var(--accent) }
+.tx-plan .period-track { grid-column:2 / -1; height:4px; gap:2px }
 .income, .refund { color:var(--success) }
 .transfer { color:var(--secondary) }
 .empty { margin:clamp(30px,8vh,100px) auto; text-align:center }
@@ -81,8 +107,13 @@
   .tx-card { gap:9px }
   .tx-money { font-size:16px }
   .tx-money.wide { font-size:13px }
-  .dock-fab { padding-inline:16px }
   .dock-tab { gap:4px }
+  .dock-tab svg { width:17px }
+  .dock-fab { font-size:15px; padding-inline:13px; gap:5px }
+  .plan-notice { padding-inline:10px }
+  .plan-peek { gap:7px }
+  .plan-peek > .between + .between { padding-left:7px }
+  .plan-peek b { font-size:14px }
 }
 @media (min-width:800px) {
   :root { --side:max(28px,env(safe-area-inset-left),env(safe-area-inset-right)) }
@@ -93,6 +124,7 @@
   .tablet-calendar { display:block; margin-top:20px; padding:8px 6px 0 }
   .day-title { min-height:52px }
   .tx-card { min-height:68px; gap:16px }
+  .tx-plan { row-gap:7px }
   .brand { font-size:23px }
   .credit { max-width:650px; margin:auto }
 }
