@@ -1,941 +1,761 @@
-/* ==========================================================================
-   VELLUM · 素笺 v2 — Clean, Responsive Controller
-   Focus: Effortless recording, zero clutter, instant feedback, iOS Shortcuts
-   ========================================================================== */
-
-import { APP_VERSION, CHANNELS, CATEGORIES, EDITIONS } from './constants.js?v=3.2';
-import { sound } from './sound.js?v=3.2';
-import { parseSmartInput, safeEvalArithmetic, parseBillCSV, inferCategory } from './parser.js?v=3.2';
-import { store, computeMonthSummary } from './store.js?v=3.2';
-import { exportReceiptPoster, exportMonthlyPoster } from './poster.js?v=3.2';
+import { APP_VERSION, EDITIONS, CATEGORIES, PLATFORMS, PAYMENTS } from './constants.js?v=4.0';
+import { sound } from './sound.js?v=4.0';
+import { dayKey, onDay, shiftMonth, stripPeriod, validMoney, netTotal } from './finance.js?v=4.0';
+import { store, computeMonthSummary, previewImport, refundable } from './store.js?v=4.0';
+import { database, legacyFile } from './database.js?v=4.0';
+import { parseBackup } from './backup.js?v=4.0';
+import { parseSmartInput, inferCategory, parseBillCSV, platformOf } from './parser.js?v=4.0';
+import { exportReceiptPoster, exportMonthlyPoster } from './poster.js?v=4.0';
 import {
-  renderLedgerView,
-  renderInsightsView,
-  renderCreditView,
-  renderKeypadSheet,
-  renderReceiptModal,
-  renderSettingsModal,
-  renderQuickPreviewInner,
-  formatMoney
-} from './views.js?v=3.2';
+  esc, money, monthOf, header, dock, preview, searchResults, renderLedgerView,
+  renderInsightsView, renderCreditView
+} from './views.js?v=4.0';
+import { renderSheet, suggestions, draftNumbers, displayAmount } from './sheets.js?v=4.0';
 
-const now = new Date();
-
+const $ = id => document.getElementById(id);
+const sheet = $('sheet');
+const panel = $('sheet-panel');
+const notice = $('island-toast');
+const today = dayKey();
 const ui = {
-  tab: 'ledger', // 'ledger' | 'insights' | 'credit'
-  year: now.getFullYear(),
-  month: now.getMonth(),
-  channelFilter: 'all',
-  showFilter: false,
-  journalDay: null,
-  selectedTxId: null,
-  editingInstId: null,
-  lastPrintedId: null,
-  captureText: '',
-  capturePreview: null,
-  activeModal: null // null | 'keypad' | 'inspector' | 'settings' | 'budget' | 'add-card' | 'edit-inst'
+  tab: 'ledger', date: today, year: new Date().getFullYear(), month: new Date().getMonth(),
+  dayOnly: false, filter: null, mask: false, breakdown: 'category',
+  modal: '', query: '', limit: 60, captureText: '', capturePreview: null
 };
+let lastDay = today;
+let draft, toastTimer, opener, modalRevision, busy = false, ready = false;
+let keyboardHeight = 0;
+let savedSearch = false;
 
-function createEmptyDraft(overrides = {}) {
-  const cards = store.getState().cards;
+function soundEffect(method, arg) {
+  try { sound[method](arg); } catch { /* Audio support is optional. */ }
+}
+
+function toast(text, undo = false, backup = false) {
+  clearTimeout(toastTimer);
+  $('island-toast-text').textContent = text;
+  notice.querySelector('[data-action="undo"]').hidden = !undo;
+  notice.querySelector('[data-action="export-json"]').hidden = !backup;
+  (sheet.open ? sheet : document.body).append(notice);
+  notice.hidden = false;
+  toastTimer = setTimeout(() => { notice.hidden = true; }, undo || backup ? 6000 : 3600);
+}
+
+function message(error) {
+  if (error.name === 'QuotaExceededError') return '空间不足，未保存。请先导出备份或释放空间后重试。';
+  if (error.name === 'AbortError') return '操作已中断，请重试';
+  if (error instanceof DOMException) return '无法读写本地账本，请检查浏览器存储权限后重试';
+  return error.message || '操作未完成，请重试';
+}
+
+function updateTheme() {
+  const { theme, soundEnabled } = store.state;
+  const ed = EDITIONS.find(e => e.id === theme);
+  document.documentElement.dataset.theme = ed.id;
+  $('theme-color-meta').content = ed.themeColor;
+  document.querySelector('[name="apple-mobile-web-app-status-bar-style"]').content =
+    theme === 'alabaster' ? 'default' : 'black-translucent';
+  sound.setEnabled(soundEnabled);
+}
+
+function navigate(date, single = false) {
+  ui.date = date;
+  const d = new Date(date + 'T12:00:00');
+  ui.year = d.getFullYear();
+  ui.month = d.getMonth();
+  ui.dayOnly = single;
+  ui.filter = null;
+}
+
+function toMonth(ym) {
+  const [year, month] = ym.split('-').map(Number);
+  const date = Math.min(new Date(year, month, 0).getDate(), new Date().getDate());
+  navigate(ym === dayKey().slice(0, 7) ? dayKey() : dayKey(new Date(year, month - 1, date)));
+}
+
+function render(keepPosition = false) {
+  const active = document.activeElement;
+  const editing = active?.id === 'smart-capture-input';
+  const caret = editing && active.selectionStart;
+  updateTheme();
+  $('top-bar').innerHTML = header();
+  $('dock').hidden = false;
+  $('dock').innerHTML = dock(ui);
+  const view = { ledger: renderLedgerView, insights: renderInsightsView, credit: renderCreditView }[ui.tab];
+  $('stage-body').innerHTML = view(store.state, ui);
+  if (editing && keepPosition && $('smart-capture-input')) {
+    const input = $('smart-capture-input');
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(caret, caret);
+  }
+  if (!keepPosition) window.scrollTo(0, 0);
+}
+
+function drawSheet(keep = false) {
+  const old = panel.querySelector('.sheet-scroll');
+  const scroll = keep ? old?.scrollTop || 0 : 0;
+  sheet.dataset.mode = ui.modal;
+  panel.innerHTML = renderSheet(store.state, ui, draft, database.hasBackup);
+  if (!sheet.open) {
+    sheet.showModal();
+    document.documentElement.classList.add('modal-open');
+  }
+  if (!keep) panel.focus({ preventScroll: true });
+  const current = panel.querySelector('.sheet-scroll');
+  if (current) current.scrollTop = scroll;
+  if (ui.modal === 'search') $('query').focus();
+  adjustViewport();
+}
+
+function openSheet(name) {
+  if (!sheet.open) opener = document.activeElement;
+  notice.hidden = true;
+  ui.modal = name;
+  modalRevision = database.revision;
+  drawSheet();
+}
+
+function closeSheet(reset = true) {
+  if (sheet.open) sheet.close();
+  document.documentElement.classList.remove('modal-open');
+  panel.replaceChildren();
+  ui.modal = '';
+  ui.restore = null;
+  ui.csv = null;
+  if (reset) savedSearch = false;
+  if (opener?.isConnected) opener.focus({ preventScroll: true });
+  opener = null;
+  adjustViewport();
+}
+
+function dismiss() {
+  if (ui.modal === 'inspector' && savedSearch) {
+    savedSearch = false;
+    openSheet('search');
+  } else closeSheet();
+}
+
+function adjustViewport() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  keyboardHeight = window.innerHeight - vv.height;
+  sheet.style.setProperty('--available', vv.height + 'px');
+  sheet.style.setProperty('--bottom', Math.max(0, keyboardHeight - vv.offsetTop) + 'px');
+  sheet.classList.toggle('typing', keyboardHeight > 120);
+}
+
+function emptyDraft() {
   return {
-    editId: null,
-    type: 'expense',
-    expr: '',
-    exprDisplay: '',
-    evaluatedAmount: 0,
-    merchant: '',
-    couponSaved: '',
-    couponAuto: true,
-    channel: 'wechat',
-    subPay: 'wechat',
-    cardId: cards[0]?.id || '',
-    category: 'dining',
-    showCatPicker: false,
-    instInputMode: 'total', // 'total' | 'monthly'
-    periods: 12,
-    currentPeriod: 1,
-    feeRate: 0,
-    ...overrides
+    type: 'expense', expr: '', merchant: '', category: 'other', payment: 'unknown', cardId: '',
+    funding: '', platform: '', date: ui.date, source: 'manual', note: '', couponSaved: '',
+    panel: '', isInst: false, periods: 12, currentPeriod: 1, monthly: false, feeRate: 0,
+    categoryFixed: false, platformFixed: false, delivery: false, deliveryFixed: false
   };
 }
 
-let draft = createEmptyDraft();
-let toastTimer = null;
-let appliedThemeColor = '';
-
-function showToast(msg) {
-  const el = document.getElementById('island-toast');
-  const txt = document.getElementById('island-toast-text');
-  if (!el || !txt) return;
-  txt.textContent = msg;
-  el.classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+function startEntry(overrides = {}) {
+  draft = { ...emptyDraft(), ...overrides };
+  openSheet('keypad');
 }
 
-function applyThemeAndAudio(state) {
-  const theme = state.theme || 'obsidian';
-  document.documentElement.setAttribute('data-theme', theme);
-  const ed = EDITIONS.find((e) => e.id === theme) || EDITIONS[0];
-
-  // Replace <meta name="theme-color"> node on first boot and every theme switch so iOS WebKit repaints status bar
-  const oldMeta = document.getElementById('theme-color-meta');
-  if (oldMeta && appliedThemeColor !== ed.themeColor) {
-    appliedThemeColor = ed.themeColor;
-    const freshMeta = document.createElement('meta');
-    freshMeta.name = 'theme-color';
-    freshMeta.id = 'theme-color-meta';
-    freshMeta.content = ed.themeColor;
-    oldMeta.replaceWith(freshMeta);
+function fromCapture(chosen) {
+  const p = ui.capturePreview;
+  const plan = p?.installmentPlan;
+  let title = p?.merchant || ui.captureText;
+  if (p?.candidates) {
+    // Discard ambiguous numeric tokens from a proposed title, never commit here.
+    title = title.replace(/[¥￥]?\d+(?:\.\d+)?元?/g, ' ').replace(/\s+/g, ' ').trim();
   }
-  const statusMeta = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
-  if (statusMeta) {
-    statusMeta.setAttribute('content', theme === 'alabaster' ? 'default' : 'black-translucent');
-  }
-  document.documentElement.style.backgroundColor = ed.themeColor;
-  document.body.style.backgroundColor = ed.themeColor;
-  sound.setEnabled(state.soundEnabled);
-}
-
-function renderAll() {
-  const state = store.getState();
-  applyThemeAndAudio(state);
-
-  const monthEl = document.getElementById('header-month-label');
-  if (monthEl) monthEl.textContent = `${ui.year}.${String(ui.month + 1).padStart(2, '0')}`;
-
-  const verEl = document.getElementById('header-version-label');
-  if (verEl) verEl.textContent = APP_VERSION;
-
-  document.querySelectorAll('[data-nav-tab]').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.navTab === ui.tab);
+  startEntry({
+    ...p, merchant: title, expr: String(chosen ?? plan?.totalAmount ?? p?.amount ?? ''),
+    platformFixed: !!p?.platform, deliveryFixed: !!p?.delivery, replaceAmount: true,
+    isInst: !!plan, periods: plan?.periods ?? 12, currentPeriod: plan?.currentPeriod ?? 1,
+    feeRate: plan?.feeRate || 0, fromCapture: true, source: 'quick'
   });
-
-  const stage = document.getElementById('stage-body');
-  if (stage) {
-    if (ui.tab === 'ledger') stage.innerHTML = renderLedgerView(state, ui);
-    else if (ui.tab === 'insights') stage.innerHTML = renderInsightsView(state, ui);
-    else if (ui.tab === 'credit') stage.innerHTML = renderCreditView(state);
-  }
-
-  renderModal();
 }
 
-function renderModal() {
-  const backdrop = document.getElementById('sheet-backdrop');
-  const titleEl = document.getElementById('sheet-title');
-  const bodyEl = document.getElementById('sheet-body');
-  if (!backdrop || !titleEl || !bodyEl) return;
+function editEntry(t) {
+  startEntry({
+    editId: t.id, replaceAmount: true, expr: String(t.amount), date: dayKey(new Date(t.date)), time: t.date,
+    type: t.type, category: t.category, platform: t.platform, payment: t.payment, funding: t.funding,
+    cardId: t.cardId || '', note: t.note || '', delivery: t.delivery, source: t.source,
+    installmentId: t.installmentId, refundOf: t.refundOf,
+    merchant: t.installmentId ? stripPeriod(t.merchant) : t.merchant, couponSaved: t.couponSaved || '',
+    categoryFixed: true, platformFixed: true, deliveryFixed: true
+  });
+}
 
-  if (!ui.activeModal) {
-    backdrop.classList.remove('open');
-    backdrop.setAttribute('aria-hidden', 'true');
-    return;
-  }
+function refundEntry(tx) {
+  startEntry({
+    type: 'refund', merchant: tx.merchant, date: dayKey(), refundOf: tx.id,
+    expr: String(refundable(store.state, tx.id)), category: tx.category, categoryFixed: true,
+    platform: tx.platform, platformFixed: true, payment: tx.payment, funding: tx.funding,
+    cardId: tx.cardId, delivery: tx.delivery, deliveryFixed: true, replaceAmount: true
+  });
+}
 
-  const state = store.getState();
-  backdrop.classList.add('open');
-  backdrop.setAttribute('aria-hidden', 'false');
+function updateAmount() {
+  const v = displayAmount(draft);
+  $('amount-label').textContent = v.label;
+  $('pad-amount').innerHTML = v.html;
+  $('clear-amount').hidden = !draft.expr;
+  const button = panel.querySelector('[data-action="submit-draft"]');
+  button.textContent = v.text;
+  button.disabled = !v.amount;
+}
 
-  if (ui.activeModal === 'keypad') {
-    titleEl.textContent = draft.editId ? '修改记录' : '记一笔';
-    bodyEl.innerHTML = renderKeypadSheet(state, draft);
-  } else if (ui.activeModal === 'inspector') {
-    titleEl.textContent = '消费小票';
-    const tx = state.transactions.find((t) => t.id === ui.selectedTxId);
-    bodyEl.innerHTML = renderReceiptModal(tx, state.cards);
-  } else if (ui.activeModal === 'settings') {
-    titleEl.textContent = '设置与无感记账';
-    bodyEl.innerHTML = renderSettingsModal(state);
-    bindFileInputs();
-  } else if (ui.activeModal === 'budget') {
-    titleEl.textContent = '设置月度预算';
-    bodyEl.innerHTML = `
-      <form id="budget-form">
-        <div class="field-group">
-          <label class="field-label">每月预算金额（元，填 0 表示不限制）</label>
-          <input class="field-input mono" id="budget-input" type="number" min="0" step="100" value="${state.monthlyBudget || ''}" placeholder="如：5000" autofocus />
-        </div>
-        <button type="submit" class="btn-flat accent" style="width:100%">保存</button>
-      </form>
-    `;
-  } else if (ui.activeModal === 'add-card') {
-    titleEl.textContent = '添加信用卡';
-    bodyEl.innerHTML = `
-      <form id="add-card-form">
-        <div class="field-group">
-          <label class="field-label">卡片名称</label>
-          <input class="field-input" name="name" placeholder="如：招行信用卡" required />
-        </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
-          <div class="field-group">
-            <label class="field-label">尾号</label>
-            <input class="field-input mono" name="last4" maxlength="4" placeholder="8821" required />
-          </div>
-          <div class="field-group">
-            <label class="field-label">账单日</label>
-            <input class="field-input mono" name="billingDay" type="number" min="1" max="28" value="10" required />
-          </div>
-          <div class="field-group">
-            <label class="field-label">还款日</label>
-            <input class="field-input mono" name="dueDay" type="number" min="1" max="28" value="28" required />
-          </div>
-        </div>
-        <button type="submit" class="btn-flat accent" style="width:100%">添加</button>
-      </form>
-    `;
-  } else if (ui.activeModal === 'edit-inst') {
-    const plan = state.installments.find((p) => p.id === ui.editingInstId);
-    if (!plan) {
-      ui.activeModal = null;
-      return renderModal();
+function keypress(key) {
+  if (ui.modal !== 'keypad') return;
+  let expr = draft.expr;
+  if (draft.replaceAmount && /^[0-9.]$/.test(key)) expr = '';
+  draft.replaceAmount = false;
+  if (key === 'BACK') expr = expr.slice(0, -1);
+  else if (key === 'CLEAR') expr = '';
+  else if (key === '+' || key === '-') {
+    if (!expr || expr.endsWith('.')) return;
+    expr = expr.replace(/[+-]$/, '') + key;
+  } else {
+    const segment = expr.split(/[+-]/).pop();
+    if (key === '.') {
+      if (segment.includes('.')) return;
+      expr += segment ? '.' : '0.';
+    } else {
+      if (/\.\d{2}$/.test(segment) || (!segment.includes('.') && segment.length >= 10)) return;
+      expr = (segment === '0' ? expr.slice(0, -1) : expr) + key;
     }
-    titleEl.textContent = '修改分期计划';
-    bodyEl.innerHTML = `
-      <form id="edit-inst-form">
-        <div class="field-group">
-          <label class="field-label">分期名称</label>
-          <input class="field-input" name="title" value="${plan.title.replace(/"/g, '&quot;')}" required />
-        </div>
-        <div class="field-group">
-          <label class="field-label">每期月供金额（元）</label>
-          <input class="field-input mono" name="monthlyAmount" type="number" step="0.01" min="0.01" value="${plan.monthlyAmount}" required />
-        </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-          <div class="field-group">
-            <label class="field-label">当前已还到第几期</label>
-            <input class="field-input mono" name="paidPeriods" type="number" min="1" max="36" value="${plan.paidPeriods}" required />
-          </div>
-          <div class="field-group">
-            <label class="field-label">总期数</label>
-            <input class="field-input mono" name="periods" type="number" min="2" max="36" value="${plan.periods}" required />
-          </div>
-        </div>
-        <button type="submit" class="btn-flat accent" style="width:100%">保存修改</button>
-      </form>
-    `;
   }
+  if (expr.length > 24) return;
+  soundEffect('playKey', key === 'BACK' ? 0.85 : 1);
+  draft.expr = expr;
+  updateAmount();
 }
 
-/* Surgically update live NLP preview without losing IME focus or canceling clicks */
-function updateQuickPreviewOnly() {
-  const bar = document.getElementById('quick-bar');
-  if (!bar) return;
-  const existing = bar.querySelector('.quick-preview');
-  const parsed = parseSmartInput(ui.captureText, store.getState().cards);
-  ui.capturePreview = parsed;
-
-  if (!parsed) {
-    if (existing) existing.remove();
-    return;
-  }
-
-  const inner = renderQuickPreviewInner(parsed);
-  if (existing) {
-    const info = existing.querySelector('.preview-info');
-    if (info) info.innerHTML = inner;
-  } else {
-    bar.insertAdjacentHTML('beforeend', `
-      <div class="quick-preview">
-        <div class="preview-info">${inner}</div>
-        <button class="stamp-btn-sm" data-action="confirm-capture">记下</button>
-      </div>
-    `);
-  }
+function changeName(name) {
+  draft.merchant = name;
+  if (!draft.categoryFixed && draft.type === 'expense') draft.category = inferCategory(name);
+  if (!draft.platformFixed) draft.platform = platformOf(name);
+  if (!draft.deliveryFixed) draft.delivery = /外卖|闪购/.test(name) && !/到店|打车|自提/.test(name);
+  if ($('cat-select-btn')) $('cat-select-btn').textContent = CATEGORIES[draft.category];
+  $('suggestions').innerHTML = suggestions(store.state, draft);
 }
 
-/* ==========================================================================
-   Keypad Logic
-   ========================================================================== */
-function handleKey(key) {
-  sound.playKey(key === 'BACK' ? 0.85 : 1);
-
-  if (key === 'BACK') {
-    draft.expr = draft.expr.slice(0, -1);
-  } else if (key === '+' || key === '-') {
-    if (!draft.expr) return;
-    draft.expr = /[+\-]$/.test(draft.expr) ? draft.expr.slice(0, -1) + key : draft.expr + key;
-  } else if (key === '.') {
-    const seg = draft.expr.split(/[+\-]/).pop() || '';
-    if (seg.includes('.')) return;
-    draft.expr += seg === '' ? '0.' : '.';
-  } else {
-    const seg = draft.expr.split(/[+\-]/).pop() || '';
-    if (seg.includes('.') && seg.split('.')[1].length >= 2) return;
-    if (draft.expr.length >= 14) return;
-    draft.expr = draft.expr === '0' ? key : draft.expr + key;
+function choose(field, value) {
+  switch (field) {
+    case 'type':
+      draft.type = value;
+      draft.categoryFixed = false;
+      draft.category = ['income', 'transfer'].includes(value) ? value : inferCategory(draft.merchant);
+      if (value !== 'expense') draft.isInst = false;
+      break;
+    case 'category':
+      draft.category = value;
+      draft.categoryFixed = true;
+      if (!draft.deliveryFixed) draft.delivery = value === 'delivery' || /外卖|闪购/.test(draft.merchant);
+      draft.panel = '';
+      break;
+    case 'payment':
+      draft.payment = value;
+      draft.funding = '';
+      draft.cardId = '';
+      if (!['wechat', 'alipay', 'credit'].includes(value)) draft.panel = '';
+      break;
+    case 'mode':
+      draft.monthly = value === 'monthly';
+      break;
   }
-
-  const val = safeEvalArithmetic(draft.expr);
-  draft.evaluatedAmount = val || 0;
-  draft.exprDisplay = (/[+\-]/.test(draft.expr) && val !== null) ? `= ¥${formatMoney(val)}` : '';
-
-  if (ui.activeModal === 'keypad') {
-    const bodyEl = document.getElementById('sheet-body');
-    if (bodyEl) bodyEl.innerHTML = renderKeypadSheet(store.getState(), draft);
-  }
+  drawSheet();
 }
 
-function submitDraft() {
-  const val = safeEvalArithmetic(draft.expr);
-  if (!val || val <= 0) {
-    sound.playDetent();
-    showToast('请先输入金额');
-    return;
-  }
-
-  const isInst = draft.type === 'expense' && draft.channel === 'installment';
-  const couponVal = parseFloat(draft.couponSaved) || 0;
-  const merchant = draft.merchant.trim() || CHANNELS[draft.channel]?.name || '日常消费';
-
-  let installmentPlan = null;
-  let finalAmount = val;
-  if (isInst) {
-    const isMonthly = draft.instInputMode === 'monthly';
-    const monthly = isMonthly
-      ? Math.round(val * 100) / 100
-      : Math.round(((val / draft.periods) + val * (draft.feeRate / 100)) * 100) / 100;
-    const totalAmt = isMonthly
-      ? Math.round(monthly * draft.periods * 100) / 100
-      : Math.round(val * 100) / 100;
-    installmentPlan = {
-      totalAmount: totalAmt,
-      periods: draft.periods,
-      currentPeriod: Math.min(draft.periods, Math.max(1, draft.currentPeriod || 1)),
-      feeRate: isMonthly ? 0 : draft.feeRate,
-      monthlyAmount: monthly
-    };
-    finalAmount = monthly;
-  }
-
-  if (draft.editId) {
-    store.updateTransaction(draft.editId, {
-      type: draft.type,
-      amount: finalAmount,
-      couponSaved: couponVal,
-      channel: draft.channel,
-      subPay: (!isInst && (draft.channel === 'meituan' || draft.channel === 'taobao_flash')) ? draft.subPay : '',
-      cardId: (draft.channel === 'credit' || isInst) ? draft.cardId : '',
-      category: draft.type === 'income' ? 'income' : draft.category,
-      merchant,
-      installmentPlan
-    });
-    sound.playStamp();
-    draft = createEmptyDraft();
-    ui.activeModal = null;
-    showToast('已更新');
-    renderAll();
-    return;
-  }
-
-  const tx = store.addTransaction({
-    type: draft.type,
-    amount: finalAmount,
-    couponSaved: couponVal,
-    channel: draft.channel,
-    subPay: (draft.channel === 'meituan' || draft.channel === 'taobao_flash') ? draft.subPay : '',
-    cardId: (draft.channel === 'credit' || draft.channel === 'installment') ? draft.cardId : '',
-    category: draft.type === 'income' ? 'income' : draft.category,
-    merchant,
-    installmentPlan
-  });
-
-  sound.playStamp();
-  ui.lastPrintedId = tx.id;
-  ui.year = new Date().getFullYear();
-  ui.month = new Date().getMonth();
-  ui.tab = 'ledger';
-  draft = createEmptyDraft({ channel: draft.channel });
-  ui.activeModal = null;
-  showToast(isInst ? `已记第 ${installmentPlan.currentPeriod}/${installmentPlan.periods} 期 · 每月 ¥${formatMoney(finalAmount)}` : `已记下 ¥${formatMoney(tx.amount)}`);
-  renderAll();
-  setTimeout(() => { ui.lastPrintedId = null; }, 800);
+function updateCapture(text) {
+  ui.captureText = text.slice(0, 4096);
+  ui.capturePreview = parseSmartInput(ui.captureText, store.state.cards);
+  if ($('quick-preview')) $('quick-preview').innerHTML = preview(ui.capturePreview, ui.captureText, ui.date);
 }
 
-function confirmQuickCapture() {
-  const parsed = ui.capturePreview || parseSmartInput(ui.captureText, store.getState().cards);
-  if (!parsed) {
-    showToast('试试输入：美团 麦当劳 32 微信');
-    return;
-  }
-  const tx = store.addTransaction({ ...parsed, source: 'nlp' });
-  sound.playStamp();
-  ui.captureText = '';
-  ui.capturePreview = null;
-  ui.lastPrintedId = tx.id;
-  ui.year = new Date().getFullYear();
-  ui.month = new Date().getMonth();
-  showToast(`已记下 · ${tx.merchant} ¥${formatMoney(tx.amount)}`);
-  renderAll();
-  setTimeout(() => { ui.lastPrintedId = null; }, 800);
-}
-
-async function handleClipboardPaste() {
-  sound.playDetent();
+async function paste() {
   try {
     const text = (await navigator.clipboard.readText()).trim();
-    if (!text) return showToast('剪贴板为空');
-    ui.captureText = text;
-    ui.capturePreview = parseSmartInput(text, store.getState().cards);
-    sound.playCapture();
-    renderAll();
-    if (!ui.capturePreview) showToast('已粘贴，请补充金额后点记下');
+    if (!text) return toast('剪贴板为空');
+    updateCapture(text);
+    $('smart-capture-input').value = ui.captureText;
   } catch {
-    const input = document.getElementById('smart-capture-input');
-    if (input) input.focus();
-    showToast('请长按输入框直接粘贴');
+    $('smart-capture-input')?.focus();
+    toast('请长按输入框粘贴');
   }
 }
 
-/* iOS Shortcut URL Scheme Auto-Capture */
-function processURLShortcut() {
-  const params = new URLSearchParams(window.location.search);
-  // Clean cache-busting refresh parameter (?r=...) without touching anything else
-  if (params.has('r') && !params.get('quick') && !params.get('text') && !params.get('amount')) {
-    window.history.replaceState({}, document.title, `${window.location.origin}${window.location.pathname}${window.location.hash}`);
-    setTimeout(() => showToast(`已更新至最新版 ${APP_VERSION}`), 250);
+function afterSave(tx, edited, capture) {
+  if (capture) updateCapture('');
+  $('smart-capture-input')?.blur();
+  closeSheet();
+  navigate(dayKey(new Date(tx.date)));
+  ui.tab = 'ledger';
+  soundEffect('playStamp');
+  render();
+  const name = tx.merchant.length > 16 ? tx.merchant.slice(0, 15) + '…' : tx.merchant;
+  const action = edited ? '已修改' : tx.type === 'refund' ? '已记退款' : '已记下';
+  toast(`${name} ${money(tx.amount, ui.mask)} · ${action}`, true);
+}
+
+async function submitDraft() {
+  const { amount, plan } = draftNumbers(draft);
+  if (!validMoney(amount)) return toast('请检查金额与分期设置');
+  const d = draft;
+  const input = {
+    ...d, amount, date: onDay(d.date, d.time), installmentPlan: plan,
+    couponSaved: Number(d.couponSaved || 0)
+  };
+  const tx = d.editId
+    ? await database.commit('updateTransaction', [d.editId, input], modalRevision)
+    : await database.commit('addTransaction', [input], d.refundOf ? modalRevision : null);
+  afterSave(tx, !!d.editId, d.fromCapture);
+}
+
+async function confirmCapture() {
+  const p = ui.capturePreview;
+  if (!p) return toast('请补充金额或品名');
+  if (p.candidates) return toast('请点选要记的金额');
+  const tx = await database.commit('addTransaction', [{ ...p, source: 'quick', date: onDay(ui.date) }], null);
+  afterSave(tx, false, true);
+}
+
+function download(data, name = 'vellum-backup') {
+  const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.download = `${name}-${dayKey()}.json`;
+  a.href = url;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 3000);
+}
+
+async function readFile(input) {
+  const file = input.files?.[0];
+  if (!file) return;
+  input.value = '';
+  if (input.id === 'json-import-input') {
+    const raw = await file.text();
+    ui.restore = { raw, data: parseBackup(raw) };
+    openSheet('restore');
+  } else {
+    const bill = parseBillCSV(await file.arrayBuffer(), file.name, store.state.cards);
+    ui.csv = { ...bill, ...previewImport(store.state, bill.items), chosen: new Set() };
+    openSheet('csv');
+  }
+}
+
+async function saveAction(operation, args, text, undo = false) {
+  await database.commit(operation, args, ui.modal ? modalRevision : database.revision);
+  closeSheet();
+  render(true);
+  toast(text, undo);
+}
+
+async function action(a) {
+  const data = a.dataset;
+  const name = data.action;
+  if (data.key) return keypress(data.key);
+  if (data.navTab) {
+    ui.tab = data.navTab;
+    if (ui.tab === 'ledger' && ui.filter) ui.filter = null;
+    render();
     return;
   }
-  if (!params.get('quick') && !params.get('text') && !params.get('amount')) return;
-
-  const autosave = params.get('autosave') === '1';
-  const rawText = params.get('text');
-  let parsed = null;
-
-  if (rawText) {
-    parsed = parseSmartInput(rawText, store.getState().cards);
-  } else if (params.get('amount')) {
-    const amt = parseFloat(params.get('amount'));
-    if (Number.isFinite(amt) && amt > 0) {
-      parsed = {
-        type: params.get('type') === 'income' ? 'income' : 'expense',
-        amount: amt,
-        couponSaved: parseFloat(params.get('saved') || '0') || 0,
-        channel: CHANNELS[params.get('channel')] ? params.get('channel') : 'wechat',
-        subPay: params.get('pay') || '',
-        category: params.get('category') || 'delivery',
-        merchant: params.get('merchant') || '快捷指令记账'
-      };
+  const selected = () => store.state.transactions.find(t => t.id === ui.txId);
+  switch (name) {
+    case 'close-modal': return dismiss();
+    case 'open-keypad': return startEntry();
+    case 'open-installment-keypad': return startEntry({ isInst: true, panel: 'more', payment: 'credit', date: dayKey() });
+    case 'open-settings': return openSheet('settings');
+    case 'open-budget': return openSheet('budget');
+    case 'open-add-card': return openSheet('card');
+    case 'search':
+      ui.query = '';
+      ui.limit = 60;
+      return openSheet('search');
+    case 'more-results':
+      ui.limit += 60;
+      $('results').innerHTML = searchResults(store.state, ui);
+      return;
+    case 'toggle-mask':
+      ui.mask = !ui.mask;
+      return render(true);
+    case 'calendar':
+      ui.cursor = monthOf(ui);
+      return openSheet('calendar');
+    case 'prev-month':
+    case 'next-month': {
+      const offset = name === 'prev-month' ? -1 : 1;
+      if (ui.modal === 'calendar') {
+        ui.cursor = shiftMonth(ui.cursor, offset);
+        return drawSheet();
+      }
+      toMonth(shiftMonth(monthOf(ui), offset));
+      return render(true);
     }
-  }
-
-  window.history.replaceState({}, document.title, `${window.location.origin}${window.location.pathname}${window.location.hash}`);
-  if (!parsed) return;
-
-  if (autosave) {
-    const tx = store.addTransaction({ ...parsed, source: 'shortcut' });
-    ui.lastPrintedId = tx.id;
-    setTimeout(() => showToast(`已自动记下 · ${tx.merchant} ¥${formatMoney(tx.amount)}`), 300);
-  } else {
-    ui.captureText = rawText || `${parsed.merchant} ${parsed.amount}`;
-    ui.capturePreview = parsed;
-    setTimeout(() => showToast('已识别快捷指令 · 点「记下」确认'), 300);
-  }
-}
-
-function bindFileInputs() {
-  const csv = document.getElementById('csv-file-input');
-  if (csv && !csv.dataset.bound) {
-    csv.dataset.bound = '1';
-    csv.addEventListener('change', async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      try {
-        const buf = await file.arrayBuffer();
-        const { items } = parseBillCSV(buf, file.name);
-        const added = store.bulkImportTransactions(items);
-        sound.playStamp();
-        ui.activeModal = null;
+    case 'apply-month':
+      toMonth(data.month);
+      closeSheet();
+      return render();
+    case 'today':
+    case 'select-day':
+      closeSheet();
+      navigate(data.day || dayKey(), !!data.day);
+      ui.tab = 'ledger';
+      return render();
+    case 'toggle-day':
+      ui.dayOnly = !ui.dayOnly;
+      return render(true);
+    case 'breakdown':
+      ui.breakdown = data.group;
+      return render(true);
+    case 'filter':
+      ui.filter = { group: data.group, value: data.value, label: data.label };
+      ui.dayOnly = false;
+      ui.tab = 'ledger';
+      return render();
+    case 'reset-filter':
+      ui.dayOnly = false;
+      ui.filter = null;
+      return render();
+    case 'try-quick':
+      updateCapture('8.5 罗森 饭团');
+      $('smart-capture-input').value = ui.captureText;
+      return;
+    case 'paste-clipboard': return paste();
+    case 'edit-capture': return fromCapture();
+    case 'choose-amount': return fromCapture(ui.capturePreview.candidates[Number(data.index)]);
+    case 'confirm-capture': return confirmCapture();
+    case 'inspect-tx':
+      savedSearch = ui.modal === 'search';
+      ui.txId = data.txId;
+      return openSheet('inspector');
+    case 'edit-tx': return editEntry(selected());
+    case 'refund-tx': return refundEntry(selected());
+    case 'tear-tx':
+      if (confirm('删除这笔记录？')) return saveAction('deleteTransaction', [ui.txId], '已删除记录', true);
+      return;
+    case 'undo':
+      await database.commit('undo');
+      render(true);
+      return toast('已撤销');
+    case 'export-receipt-poster':
+      if (await exportReceiptPoster(selected())) toast('已生成小票');
+      return;
+    case 'export-monthly-poster':
+      if (await exportMonthlyPoster(computeMonthSummary(store.state, ui.year, ui.month), ui.year, ui.month)) toast('已生成月度手账图');
+      return;
+    case 'clear-amount': return keypress('CLEAR');
+    case 'toggle-keyboard':
+      if (sheet.classList.contains('typing')) panel.focus();
+      else $('draft-merchant-input').focus();
+      return;
+    case 'suggest':
+      changeName(data.name);
+      $('draft-merchant-input').value = data.name;
+      panel.focus();
+      return;
+    case 'choose': return choose(data.field, data.value);
+    case 'panel':
+      draft.panel = data.panel === draft.panel ? '' : data.panel;
+      return drawSheet();
+    case 'draft-today':
+    case 'draft-yesterday': {
+      const day = new Date();
+      if (name === 'draft-yesterday') day.setDate(day.getDate() - 1);
+      draft.date = dayKey(day);
+      draft.panel = '';
+      return drawSheet();
+    }
+    case 'submit-draft': return submitDraft();
+    case 'credit':
+      closeSheet();
+      ui.tab = 'credit';
+      return render();
+    case 'advance-installment':
+    case 'edit-installment':
+      ui.planId = data.instId;
+      return openSheet(name === 'advance-installment' ? 'advance' : 'plan');
+    case 'payoff':
+      if (confirm('将剩余分期合并成一笔今天的支出并结清？')) return saveAction('settleInstallment', [ui.planId, true], '已记提前还款', true);
+      return;
+    case 'settle-installment':
+      if (confirm('结束提醒并保留现有记录？不会增加支出。')) return saveAction('settleInstallment', [ui.planId, false], '已关闭计划', true);
+      return;
+    case 'delete-installment':
+      if (confirm('移除分期计划并保留已有流水？')) return saveAction('deleteInstallment', [ui.planId], '已移除分期', true);
+      return;
+    case 'delete-card':
+      if (confirm('移除卡片并保留已有流水？')) return saveAction('deleteCreditCard', [data.cardId], '已移除卡片', true);
+      return;
+    case 'set-theme':
+    case 'toggle-sound':
+      if (name === 'set-theme') await database.commit('setTheme', [data.theme]);
+      else await database.commit('setSoundEnabled', [!store.state.soundEnabled]);
+      modalRevision = database.revision;
+      render(true);
+      drawSheet(true);
+      soundEffect('playDetent');
+      return;
+    case 'copy-text': {
+      const text = panel.querySelector('code').textContent;
+      try { await navigator.clipboard.writeText(text); toast('链接已复制'); }
+      catch { toast('请长按链接复制'); }
+      return;
+    }
+    case 'export-json': return download(store.exportJSON());
+    case 'import-json':
+      await saveAction('importJSON', [ui.restore.raw, true], '已恢复，可在设置中找回原账本');
+      navigate(dayKey());
+      ui.tab = 'ledger';
+      return render();
+    case 'rollback':
+      if (confirm('切换到上次替换前的账本？当前账本会作为新的副本保留。')) {
+        await saveAction('rollback', [], '已找回原账本');
+        navigate(dayKey());
         ui.tab = 'ledger';
-        showToast(`已成功导入 ${added} 笔账单`);
-        renderAll();
-      } catch (err) {
-        showToast(err.message || 'CSV 账单解析失败');
+        render();
       }
-      csv.value = '';
-    });
-  }
-
-  const json = document.getElementById('json-import-input');
-  if (json && !json.dataset.bound) {
-    json.dataset.bound = '1';
-    json.addEventListener('change', async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      try {
-        store.importJSON(await file.text());
-        sound.playStamp();
-        ui.activeModal = null;
-        showToast('备份已恢复');
-        renderAll();
-      } catch (err) {
-        showToast(err.message || '恢复失败');
+      return;
+    case 'import-csv': {
+      const { fresh, possible, chosen } = ui.csv;
+      const selected = fresh.concat(possible.filter((_, i) => chosen.has(i)).map(x => x.item));
+      const count = await database.commit('bulkImportTransactions', [selected], modalRevision);
+      const newest = selected.reduce((a, b) => b.date > a.date ? b : a);
+      navigate(dayKey(new Date(newest.date)));
+      ui.tab = 'ledger';
+      closeSheet();
+      render();
+      return toast(`导入 ${count} 笔 · 净支出 ${money(netTotal(selected), ui.mask)}`, true);
+    }
+    case 'clear-all':
+      if (confirm('永久清空本机账单、卡片、预算、旧版数据与恢复副本？请先导出备份。')) {
+        await saveAction('clearAllData', [], '已清空本机账本');
+        updateCapture('');
+        navigate(dayKey());
+        ui.tab = 'ledger';
+        render();
       }
-      json.value = '';
-    });
+      return;
+    case 'force-refresh': return checkUpdate();
   }
 }
 
-async function forceRefreshApp() {
-  sound.playDetent();
-  const btn = document.getElementById('refresh-app-btn');
-  if (btn) btn.classList.add('spinning');
-  showToast('正在强制拉取最新版本…');
-  try {
-    if ('serviceWorker' in navigator) {
-      const regs = await navigator.serviceWorker.getRegistrations();
-      await Promise.all(regs.map((r) => r.unregister()));
-    }
-    if ('caches' in window) {
-      const keys = await caches.keys();
-      await Promise.all(keys.map((k) => caches.delete(k)));
-    }
-    // Force iOS Safari HTTP disk cache to revalidate origin files (bypasses GitHub Pages max-age=600)
-    await Promise.allSettled([
-      './index.html',
-      './manifest.webmanifest',
-      './sw.js'
-    ].map((u) => fetch(u, { cache: 'reload' })));
-  } catch {
-    // Proceed to reload even if cache API is unavailable
+async function submitForm(form) {
+  const fields = Object.fromEntries(new FormData(form));
+  switch (form.id) {
+    case 'budget-form': return saveAction('setBudget', [fields.amount, ui.year, ui.month], '已更新月预算');
+    case 'add-card-form': return saveAction('addCreditCard', [fields], '已添加卡片');
+    case 'plan-form': return saveAction('updateInstallment', [ui.planId, fields], '已更新分期', true);
+    case 'advance-form': return saveAction('advanceInstallment', [ui.planId, onDay(fields.date)], '已记入分期', true);
   }
-  const cleanBase = `${window.location.origin}${window.location.pathname}`;
-  window.location.replace(`${cleanBase}?r=${Date.now()}`);
 }
 
-function setupEvents() {
-  document.addEventListener('mousedown', (e) => {
-    if (e.target.closest('[data-action="confirm-capture"]')) e.preventDefault();
-  });
+async function perform(task) {
+  if (busy || !ready) return;
+  busy = true;
+  try { await task(); }
+  catch (error) {
+    toast(message(error), false, error.name === 'QuotaExceededError');
+    if (database.db) await refresh().catch(() => {});
+  } finally { busy = false; }
+}
 
-  document.addEventListener('click', async (e) => {
-    const keyBtn = e.target.closest('[data-key]');
-    if (keyBtn) return handleKey(keyBtn.dataset.key);
-
-    const navBtn = e.target.closest('[data-nav-tab]');
-    if (navBtn) {
-      sound.playDetent();
-      ui.tab = navBtn.dataset.navTab;
-      renderAll();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+function events() {
+  document.addEventListener('click', e => {
+    if (!notice.contains(e.target)) notice.hidden = true;
+    if (e.target === sheet) {
+      const box = panel.getBoundingClientRect();
+      if ((e.clientY < box.top || e.clientX < box.left || e.clientX > box.right || e.clientY > box.bottom) && !busy) dismiss();
       return;
     }
-
-    if (e.target.id === 'sheet-backdrop') {
-      ui.activeModal = null;
-      renderModal();
-      return;
+    const el = e.target.closest('[data-action],[data-key],[data-nav-tab]');
+    if (el) perform(() => action(el));
+  });
+  sheet.addEventListener('cancel', e => {
+    e.preventDefault();
+    if (!busy) dismiss();
+  });
+  document.addEventListener('submit', e => {
+    e.preventDefault();
+    perform(() => submitForm(e.target));
+  });
+  document.addEventListener('input', e => {
+    const t = e.target;
+    if (t.id === 'smart-capture-input') updateCapture(t.value);
+    if (t.id === 'draft-merchant-input') changeName(t.value);
+    if (t.id === 'query') {
+      ui.query = t.value;
+      ui.limit = 60;
+      $('results').innerHTML = searchResults(store.state, ui);
     }
-
-    const actEl = e.target.closest('[data-action]');
-    if (!actEl) return;
-    const action = actEl.dataset.action;
-
-    switch (action) {
-      case 'close-modal':
-        sound.playDetent();
-        ui.activeModal = null;
-        renderModal();
-        break;
-      case 'open-keypad':
-        sound.playDetent();
-        draft = createEmptyDraft();
-        ui.activeModal = 'keypad';
-        renderModal();
-        break;
-      case 'open-installment-keypad':
-        sound.playDetent();
-        draft = createEmptyDraft({ channel: 'installment', category: 'shopping', periods: 12, feeRate: 0 });
-        ui.activeModal = 'keypad';
-        renderModal();
-        break;
-      case 'open-settings':
-        sound.playDetent();
-        ui.activeModal = 'settings';
-        renderModal();
-        break;
-      case 'force-refresh':
-        await forceRefreshApp();
-        break;
-      case 'open-budget':
-        sound.playDetent();
-        ui.activeModal = 'budget';
-        renderModal();
-        break;
-      case 'open-add-card':
-        sound.playDetent();
-        ui.activeModal = 'add-card';
-        renderModal();
-        break;
-      case 'prev-month':
-        sound.playDetent();
-        if (ui.month === 0) { ui.year--; ui.month = 11; } else ui.month--;
-        ui.journalDay = null;
-        renderAll();
-        break;
-      case 'next-month':
-        sound.playDetent();
-        if (ui.month === 11) { ui.year++; ui.month = 0; } else ui.month++;
-        ui.journalDay = null;
-        renderAll();
-        break;
-      case 'toggle-filter':
-        sound.playDetent();
-        if (ui.channelFilter !== 'all') {
-          ui.channelFilter = 'all';
-          ui.showFilter = false;
-        } else {
-          ui.showFilter = !ui.showFilter;
-        }
-        renderAll();
-        break;
-      case 'filter-channel':
-        sound.playDetent();
-        ui.channelFilter = actEl.dataset.channel;
-        renderAll();
-        break;
-      case 'paste-clipboard':
-        await handleClipboardPaste();
-        break;
-      case 'confirm-capture':
-        confirmQuickCapture();
-        break;
-      case 'inspect-tx':
-        sound.playDetent();
-        ui.selectedTxId = actEl.dataset.txId;
-        ui.activeModal = 'inspector';
-        renderModal();
-        break;
-      case 'edit-tx': {
-        sound.playDetent();
-        const state = store.getState();
-        const tx = state.transactions.find((t) => t.id === actEl.dataset.txId);
-        if (!tx) break;
-        const linkedPlan = tx.installmentId
-          ? state.installments.find((p) => p.id === tx.installmentId)
-          : null;
-        const cleanMerchant = linkedPlan
-          ? tx.merchant.replace(/\s*\(第\s*\d+\/\d+\s*期\)\s*$/, '').trim()
-          : tx.merchant;
-        draft = createEmptyDraft({
-          editId: tx.id,
-          type: tx.type,
-          expr: String(tx.amount),
-          evaluatedAmount: tx.amount,
-          merchant: cleanMerchant,
-          couponSaved: tx.couponSaved || '',
-          couponAuto: false,
-          channel: tx.channel,
-          subPay: tx.subPay || 'wechat',
-          cardId: tx.cardId || '',
-          category: tx.category,
-          instInputMode: linkedPlan ? 'monthly' : 'total',
-          periods: linkedPlan ? linkedPlan.periods : (tx.installmentMeta?.total || 12),
-          currentPeriod: tx.installmentMeta?.current || linkedPlan?.paidPeriods || 1,
-          feeRate: linkedPlan?.feeRate || 0
-        });
-        ui.activeModal = 'keypad';
-        renderModal();
-        break;
-      }
-      case 'tear-tx': {
-        const id = actEl.dataset.txId;
-        sound.playTear();
-        ui.activeModal = null;
-        renderModal();
-        const row = document.querySelector(`.tx-card[data-tx-id="${id}"]`);
-        if (row) {
-          row.classList.add('tearing');
-          setTimeout(() => {
-            store.deleteTransaction(id);
-            showToast('已删除');
-            renderAll();
-          }, 320);
-        } else {
-          store.deleteTransaction(id);
-          showToast('已删除');
-          renderAll();
-        }
-        break;
-      }
-      case 'export-receipt-poster': {
-        const tx = store.getState().transactions.find((t) => t.id === actEl.dataset.txId);
-        if (!tx) break;
-        sound.playDetent();
-        await exportReceiptPoster(tx, store.getState().cards);
-        showToast('小票图片已生成');
-        break;
-      }
-      case 'export-monthly-poster': {
-        sound.playDetent();
-        const sum = computeMonthSummary(store.getState(), ui.year, ui.month);
-        await exportMonthlyPoster(sum, ui.year, ui.month);
-        showToast('月度手账图已生成');
-        break;
-      }
-      case 'select-day':
-        sound.playDetent();
-        ui.journalDay = ui.journalDay === Number(actEl.dataset.day) ? null : Number(actEl.dataset.day);
-        renderAll();
-        break;
-
-      /* Keypad Draft Actions */
-      case 'draft-type':
-        sound.playDetent();
-        draft.type = actEl.dataset.type;
-        if (draft.type === 'income') {
-          draft.category = 'income';
-          if (!['wechat', 'alipay', 'credit'].includes(draft.channel)) draft.channel = 'wechat';
-        } else {
-          draft.category = 'dining';
-        }
-        renderModal();
-        break;
-      case 'draft-channel':
-        sound.playDetent();
-        draft.channel = actEl.dataset.channel;
-        if (draft.channel === 'meituan' || draft.channel === 'taobao_flash') draft.category = 'delivery';
-        renderModal();
-        break;
-      case 'draft-subpay':
-        sound.playDetent();
-        draft.subPay = actEl.dataset.subpay;
-        renderModal();
-        break;
-      case 'draft-card':
-        sound.playDetent();
-        draft.cardId = actEl.dataset.cardId;
-        renderModal();
-        break;
-      case 'draft-inst-mode':
-        sound.playDetent();
-        draft.instInputMode = actEl.dataset.mode;
-        renderModal();
-        break;
-      case 'draft-periods':
-        sound.playDetent();
-        draft.periods = Number(actEl.dataset.periods);
-        if (draft.currentPeriod > draft.periods) draft.currentPeriod = draft.periods;
-        renderModal();
-        break;
-      case 'draft-cur-dec':
-        sound.playDetent();
-        draft.currentPeriod = Math.max(1, (draft.currentPeriod || 1) - 1);
-        renderModal();
-        break;
-      case 'draft-cur-inc':
-        sound.playDetent();
-        draft.currentPeriod = Math.min(draft.periods, (draft.currentPeriod || 1) + 1);
-        renderModal();
-        break;
-      case 'draft-feerate':
-        sound.playDetent();
-        draft.feeRate = Number(actEl.dataset.rate);
-        renderModal();
-        break;
-      case 'toggle-cat-picker':
-        sound.playDetent();
-        draft.showCatPicker = !draft.showCatPicker;
-        renderModal();
-        break;
-      case 'draft-category':
-        sound.playDetent();
-        draft.category = actEl.dataset.category;
-        draft.showCatPicker = false;
-        renderModal();
-        break;
-      case 'submit-draft':
-        submitDraft();
-        break;
-
-      /* Credit & Installment Actions */
-      case 'advance-installment': {
-        const tx = store.advanceInstallment(actEl.dataset.instId);
-        if (tx) {
-          sound.playStamp();
-          showToast(`已入账：${tx.merchant}`);
-          renderAll();
-        }
-        break;
-      }
-      case 'edit-installment':
-        sound.playDetent();
-        ui.editingInstId = actEl.dataset.instId;
-        ui.activeModal = 'edit-inst';
-        renderModal();
-        break;
-      case 'settle-installment':
-        sound.playStamp();
-        store.settleInstallment(actEl.dataset.instId);
-        showToast('已标记结清');
-        renderAll();
-        break;
-      case 'delete-installment':
-        if (confirm('确定移除这条分期计划吗？')) {
-          sound.playTear();
-          store.deleteInstallment(actEl.dataset.instId);
-          showToast('分期已移除');
-          renderAll();
-        }
-        break;
-      case 'delete-card':
-        sound.playTear();
-        store.deleteCreditCard(actEl.dataset.cardId);
-        showToast('卡片已移除');
-        renderAll();
-        break;
-
-      /* Settings Actions */
-      case 'set-theme':
-        sound.playDetent();
-        store.setTheme(actEl.dataset.theme);
-        renderAll();
-        break;
-      case 'toggle-sound': {
-        const next = !store.getState().soundEnabled;
-        store.setSoundEnabled(next);
-        if (next) sound.playDetent();
-        renderAll();
-        break;
-      }
-      case 'copy-text':
-        sound.playDetent();
-        try {
-          await navigator.clipboard.writeText(actEl.dataset.copy);
-          showToast('链接已复制');
-        } catch {
-          showToast('请长按上方链接框手动复制');
-        }
-        break;
-      case 'export-json': {
-        const blob = new Blob([store.exportJSON()], { type: 'application/json' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `vellum-backup-${new Date().toISOString().slice(0, 10)}.json`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-        showToast('备份已导出');
-        break;
-      }
-      case 'clear-all':
-        if (confirm('确定清空全部账单、分期和卡片数据吗？此操作无法撤销。')) {
-          sound.playTear();
-          store.clearAllData();
-          ui.activeModal = null;
-          showToast('已清空');
-          renderAll();
-        }
-        break;
+    if (t.dataset.draft && !['date', 'checkbox'].includes(t.type) && t.tagName === 'INPUT') {
+      draft[t.dataset.draft] = t.value;
+      updateAmount();
     }
   });
-
-  document.addEventListener('input', (e) => {
-    if (e.target.id === 'smart-capture-input') {
-      ui.captureText = e.target.value;
-      updateQuickPreviewOnly();
-    } else if (e.target.id === 'draft-merchant-input') {
-      draft.merchant = e.target.value;
-      if (draft.type === 'expense' && draft.merchant.trim().length >= 2) {
-        draft.category = inferCategory(draft.merchant, draft.category);
-        const catBtn = document.getElementById('cat-select-btn');
-        const cat = CATEGORIES[draft.category];
-        if (catBtn && cat) catBtn.textContent = `${cat.symbol} ${cat.name} ▾`;
-      }
-    } else if (e.target.id === 'draft-coupon-input') {
-      draft.couponSaved = e.target.value;
-      draft.couponAuto = false;
-    } else if (e.target.id === 'draft-cur-input') {
-      const n = parseInt(e.target.value, 10);
-      if (Number.isFinite(n)) {
-        draft.currentPeriod = Math.min(draft.periods, Math.max(1, n));
-        const remEl = document.getElementById('cur-remain-label');
-        if (remEl) {
-          remEl.textContent = `当前第几期${draft.currentPeriod === draft.periods ? '（最后一期）' : `（还剩 ${draft.periods - draft.currentPeriod} 期）`}`;
-        }
-        const hintEl = document.getElementById('pad-hint-label');
-        if (hintEl && !draft.exprDisplay) {
-          const base = draft.evaluatedAmount || 0;
-          const isM = draft.instInputMode === 'monthly';
-          const mVal = base > 0 ? (isM ? base : (base / draft.periods) + base * (draft.feeRate / 100)) : 0;
-          const tVal = base > 0 ? (isM ? base * draft.periods : base) : 0;
-          hintEl.textContent = isM
-            ? `填每期月供 · 第${draft.currentPeriod}/${draft.periods}期 · 总¥${formatMoney(tVal)}`
-            : `填商品总价 · 第${draft.currentPeriod}/${draft.periods}期 · 月供¥${mVal.toFixed(2)}`;
-        }
-      }
+  document.addEventListener('change', e => {
+    const t = e.target;
+    if (t.type === 'file') return perform(() => readFile(t));
+    if (t.dataset.importIndex) {
+      const index = Number(t.dataset.importIndex);
+      if (t.checked) ui.csv.chosen.add(index); else ui.csv.chosen.delete(index);
+      return drawSheet(true);
     }
+    const k = t.dataset.draft;
+    if (!k) return;
+    draft[k] = t.type === 'checkbox' ? t.checked : t.value;
+    if (k === 'date' && t.value) draft.panel = '';
+    if (k === 'funding') draft.cardId = '';
+    if (k === 'platform') draft.platformFixed = true;
+    if (k === 'delivery') draft.deliveryFixed = true;
+    if (k === 'isInst' && draft.isInst && draft.payment === 'unknown') draft.payment = 'credit';
+    if (['checkbox', 'date'].includes(t.type) || t.tagName === 'SELECT') drawSheet();
   });
-
-  document.addEventListener('keydown', (e) => {
+  document.addEventListener('focusin', e => {
+    if (e.target.id === 'draft-merchant-input') $('suggestions').innerHTML = suggestions(store.state, draft);
+  });
+  document.addEventListener('keydown', e => {
+    if (e.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.target.id === 'smart-capture-input' && e.key === 'Enter') {
       e.preventDefault();
-      confirmQuickCapture();
+      if (!e.repeat) perform(confirmCapture);
       return;
     }
-    if (e.key === 'Escape' && ui.activeModal) {
-      ui.activeModal = null;
-      renderModal();
+    if (ui.modal !== 'keypad') return;
+    if (e.target.id === 'draft-merchant-input' && e.key === 'Enter') {
+      e.preventDefault();
+      e.target.blur();
+      if (draftNumbers(draft).amount && !e.repeat) perform(submitDraft);
       return;
     }
-    const inField = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName);
-    if (!inField && ui.activeModal === 'keypad') {
-      if (/^[0-9.+\-]$/.test(e.key)) handleKey(e.key);
-      else if (e.key === 'Backspace') handleKey('BACK');
-      else if (e.key === 'Enter' && draft.expr) submitDraft();
-    }
+    if (['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)) return;
+    if (/^[0-9.+-]$/.test(e.key) || e.key === 'Backspace') {
+      e.preventDefault();
+      keypress(e.key === 'Backspace' ? 'BACK' : e.key);
+    } else if (e.key === 'Enter' && e.target === panel) perform(submitDraft);
   });
-
-  document.addEventListener('submit', (e) => {
-    if (e.target.id === 'budget-form') {
-      e.preventDefault();
-      const val = document.getElementById('budget-input')?.value;
-      store.setBudget(val);
-      sound.playStamp();
-      ui.activeModal = null;
-      showToast(Number(val) > 0 ? `月预算已设为 ¥${Number(val).toLocaleString()}` : '已关闭预算限制');
-      renderAll();
-    } else if (e.target.id === 'add-card-form') {
-      e.preventDefault();
-      const fd = new FormData(e.target);
-      store.addCreditCard({
-        bank: fd.get('name'),
-        name: fd.get('name'),
-        last4: fd.get('last4'),
-        billingDay: fd.get('billingDay'),
-        dueDay: fd.get('dueDay')
-      });
-      sound.playStamp();
-      ui.activeModal = null;
-      showToast('信用卡已添加');
-      renderAll();
-    } else if (e.target.id === 'edit-inst-form') {
-      e.preventDefault();
-      const fd = new FormData(e.target);
-      store.updateInstallment(ui.editingInstId, {
-        title: fd.get('title'),
-        monthlyAmount: fd.get('monthlyAmount'),
-        paidPeriods: fd.get('paidPeriods'),
-        periods: fd.get('periods')
-      });
-      sound.playStamp();
-      ui.activeModal = null;
-      showToast('分期计划已更新');
-      renderAll();
-    }
+  window.visualViewport?.addEventListener('resize', adjustViewport);
+  window.visualViewport?.addEventListener('scroll', adjustViewport);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
+  window.addEventListener('pageshow', sync);
+  window.addEventListener('focus', sync);
+  window.addEventListener('hashchange', () => {
+    const shortcut = readShortcut();
+    if (!shortcut) return;
+    if (ui.modal) toast('请完成当前操作后再打开快捷指令');
+    else processShortcut(shortcut);
   });
+  window.addEventListener('storage', e => {
+    if (e.key?.startsWith('vellum_ledger_state_') && e.newValue) toast('旧版页面仍在写入，请导出旧账本并核对');
+  });
+  setInterval(() => { if (lastDay !== dayKey() && !document.hidden) sync(); }, 15000);
 }
 
-function registerSW() {
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+async function refresh() {
+  const now = dayKey();
+  const changed = now !== lastDay;
+  if (changed) {
+    // Following "today" rolls forward. Browsing a historical day keeps its position.
+    if (ui.date === lastDay) navigate(now);
+    lastDay = now;
   }
+  if (await database.refresh() || changed) render(true);
 }
 
-processURLShortcut();
-setupEvents();
-renderAll();
-registerSW();
+function sync() {
+  if (ready) refresh().catch(err => toast(message(err)));
+}
+
+function readShortcut() {
+  const fragment = new URLSearchParams(location.hash.slice(1));
+  const query = new URLSearchParams(location.search);
+  const params = fragment.has('quick') || fragment.has('text') || fragment.has('amount') ? fragment : query;
+  if (!['text','amount','quick'].some(k => params.has(k))) return null;
+  history.replaceState(null, '', location.pathname);
+  return { params, legacy: params === query };
+}
+
+function processShortcut(shortcut) {
+  if (!shortcut) return;
+  const { params, legacy } = shortcut;
+  const raw = params.get('text');
+  ui.tab = 'ledger';
+  navigate(dayKey());
+  if (raw) {
+    updateCapture(raw);
+    render();
+    if (ui.capturePreview && !ui.capturePreview.candidates) fromCapture();
+  } else {
+    const amount = Number(params.get('amount'));
+    const channel = params.get('channel');
+    const payment = params.get('pay') || channel;
+    render();
+    startEntry({
+      source: 'shortcut', merchant: (params.get('merchant') || '').slice(0, 120),
+      expr: validMoney(amount) ? String(amount) : '', type: params.get('type') === 'income' ? 'income' : 'expense',
+      payment: Object.hasOwn(PAYMENTS, payment) ? payment : 'unknown',
+      platform: Object.hasOwn(PLATFORMS, channel) ? channel : ''
+    });
+  }
+  if (legacy) toast('旧链接可能传出文字，请在设置中替换快捷指令');
+}
+
+async function checkUpdate() {
+  if (!navigator.onLine) return toast('当前离线，仍可继续记账');
+  const reg = await navigator.serviceWorker?.getRegistration('./');
+  if (!reg) return toast('请联网重新打开，开启离线支持');
+  toast('正在检查更新…');
+  try {
+    await reg.update();
+    const next = reg.installing || reg.waiting;
+    if (next && next.state !== 'activated') {
+      await new Promise((resolve, reject) => {
+        const timeout = setTimeout(reject, 15000);
+        next.addEventListener('statechange', () => {
+          if (['activated','redundant'].includes(next.state)) {
+            clearTimeout(timeout);
+            if (next.state === 'activated') resolve(); else reject();
+          }
+        });
+      });
+    }
+    const version = await new Promise((resolve, reject) => {
+      const channel = new MessageChannel();
+      const timeout = setTimeout(reject, 3000);
+      channel.port1.onmessage = e => { clearTimeout(timeout); resolve(e.data); };
+      reg.active.postMessage('version', [channel.port2]);
+    });
+    if ('v' + version === APP_VERSION) toast('已是最新版本');
+    else if (confirm('新版本已准备好，现在重新打开？')) location.reload();
+  } catch { toast('更新未完成，已保留离线版本'); }
+}
+
+async function boot() {
+  const shortcut = readShortcut();
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {
+      toast('暂未启用离线支持，请检查网络');
+    });
+  }
+  try {
+    await database.open(sync);
+  } catch (error) {
+    let raw;
+    try { raw = legacyFile(); } catch { /* Storage is disabled. */ }
+    $('stage-body').innerHTML = `<section class="card recovery">
+      <h2>未能打开本地账本</h2><p>${esc(message(error))}</p>
+      <p>已暂停写入。请保留网站数据，检查储存权限和剩余空间后重试。</p>
+      <button class="primary" id="retry">重新打开</button>
+      ${raw ? '<button class="btn" id="save-legacy">导出旧版原文件</button>' : ''}</section>`;
+    $('retry').onclick = () => location.reload();
+    if (raw) $('save-legacy').onclick = () => download(raw, 'vellum-original');
+    return;
+  }
+  ready = true;
+  events();
+  render();
+  processShortcut(shortcut);
+}
+boot();

@@ -1,115 +1,38 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="obsidian">
+<html lang="zh-CN" data-theme="alabaster">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-  <title>素笺 VELLUM · 极简记账</title>
-  <meta name="description" content="专为 iPhone 与 iPad 打造的极简无感记账 App。支持微信支付、支付宝、信用卡、美团外卖、淘宝闪购与信用卡分期。" />
-
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="素笺" />
-  <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="format-detection" content="telephone=no" />
-  <meta name="theme-color" content="#0A0B0E" id="theme-color-meta" />
-
-  <link rel="manifest" href="./manifest.webmanifest?v=3.2" />
-  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png" />
-
-  <link rel="stylesheet" href="./css/tokens.css?v=3.2" />
-  <link rel="stylesheet" href="./css/layout.css?v=3.2" />
-  <link rel="stylesheet" href="./css/components.css?v=3.2" />
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <title>素笺 VELLUM · 随手记账</title>
+  <meta name="description" content="输入金额和品名，随手记一笔。查看今日与本月支出，支持本地账单导入与备份。">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="素笺">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="theme-color" content="#faf9f5" id="theme-color-meta">
+  <link rel="manifest" href="./manifest.webmanifest?v=4.0">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png">
+  <link rel="stylesheet" href="./css/tokens.css?v=4.0">
+  <link rel="stylesheet" href="./css/layout.css?v=4.0">
+  <link rel="stylesheet" href="./css/components.css?v=4.0">
 </head>
 <body>
-  <div class="status-bar-shield" aria-hidden="true"></div>
-  <div class="paper-grain" aria-hidden="true"></div>
-
-  <div class="island-toast" id="island-toast" role="status" aria-live="polite">
-    <span class="led"></span>
-    <span id="island-toast-text"></span>
-  </div>
-
   <div class="app-shell">
-    <!-- Quiet Top Header: Brand · Month · Single Settings Button -->
-    <header class="top-bar">
-      <div class="top-bar-inner">
-        <div class="brand-mark">
-          <div class="brand-seal" aria-hidden="true">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M5 4h14v16l-3-2-4 2-4-2-3 2V4z"/>
-            </svg>
-          </div>
-          <span class="brand-name">素笺</span>
-          <span class="brand-ver mono" id="header-version-label">v3.2</span>
-        </div>
-
-        <div class="month-nav">
-          <button data-action="prev-month" aria-label="上个月">‹</button>
-          <span class="month-nav-label" id="header-month-label">2026.12</span>
-          <button data-action="next-month" aria-label="下个月">›</button>
-        </div>
-
-        <div class="top-actions">
-          <button class="gear-btn" id="refresh-app-btn" data-action="force-refresh" title="刷新到最新版本" aria-label="刷新到最新版本">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
-              <path d="M21 3v6h-6"/>
-            </svg>
-          </button>
-          <button class="gear-btn" data-action="open-settings" title="设置与无感记账" aria-label="设置与无感记账">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="3"/>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-          </svg>
-        </button>
-        </div>
-      </div>
-    </header>
-
-    <!-- Single-Focus Calm Content Canvas -->
-    <main class="stage-body" id="stage-body"></main>
+    <header id="top-bar"></header>
+    <main id="stage-body"><p class="loading">正在打开本地账本…</p></main>
   </div>
-
-  <!-- Floating Liquid Glass Bottom Dock: 3 Clear Tabs + 1 Unmistakable "+ 记一笔" -->
-  <div class="dock-wrap">
-    <div class="dock-bar">
-      <nav class="dock-pill" aria-label="主导航">
-        <button class="dock-tab active" data-nav-tab="ledger">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M5 4h14v16l-3-2-4 2-4-2-3 2V4z"/><path d="M9 9h6M9 13h4"/></svg>
-          <span>账本</span>
-        </button>
-        <button class="dock-tab" data-nav-tab="insights">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M8 15v-3M12 15V9M16 15v-2"/></svg>
-          <span>统计</span>
-        </button>
-        <button class="dock-tab" data-nav-tab="credit">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M2.5 10h19"/></svg>
-          <span>分期</span>
-        </button>
-      </nav>
-
-      <button class="dock-fab" data-action="open-keypad" aria-label="记一笔">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-        <span>记一笔</span>
-      </button>
-    </div>
+  <div id="dock" class="dock-wrap" hidden></div>
+  <dialog id="sheet" aria-labelledby="sheet-title">
+    <div id="sheet-panel" tabindex="-1"></div>
+  </dialog>
+  <div id="island-toast" role="status" aria-live="polite" hidden>
+    <span id="island-toast-text"></span>
+    <button data-action="undo" hidden>撤销</button>
+    <button data-action="export-json" hidden>导出备份</button>
   </div>
-
-  <!-- Focused Sheet Modal (Keypad / Receipt / Settings / Budget / Add Card) -->
-  <div class="sheet-backdrop" id="sheet-backdrop" aria-hidden="true">
-    <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
-      <div class="sheet-handle"></div>
-      <div class="sheet-head">
-        <h2 class="sheet-title" id="sheet-title"></h2>
-        <button class="close-btn" data-action="close-modal" aria-label="关闭">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
-        </button>
-      </div>
-      <div id="sheet-body"></div>
-    </div>
-  </div>
-
-  <script type="module" src="./js/app.js?v=3.2"></script>
+  <script type="module" src="./js/app.js?v=4.0"></script>
 </body>
 </html>

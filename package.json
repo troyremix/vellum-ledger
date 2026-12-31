@@ -1,0 +1,9 @@
+{
+  "name": "vellum-ledger",
+  "version": "4.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node tests/regression.mjs && node --test tests/ledger.test.mjs"
+  }
+}

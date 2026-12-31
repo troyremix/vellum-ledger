@@ -3,7 +3,10 @@
    Produces Xiaohongshu / iOS Share Sheet ready archival receipt posters
    ========================================================================== */
 
-import { CHANNELS, CATEGORIES, SUB_PAY_RAILS } from './constants.js?v=3.2';
+import { CATEGORIES, PAYMENTS, PLATFORMS, TYPES } from './constants.js?v=4.0';
+
+const pigments = { credit: '#8273b9', wechat: '#38765d', alipay: '#517eaa', debit: '#c06951',
+  huabei: '#ae7c3f', cash: '#85934f', other: '#61504e', unknown: '#88877f' };
 
 function drawPerforatedTicket(ctx, x, y, w, h, toothR = 7) {
   ctx.save();
@@ -67,7 +70,7 @@ async function shareOrDownloadCanvas(canvas, filename, title) {
   });
 }
 
-export async function exportReceiptPoster(tx, cards = []) {
+export async function exportReceiptPoster(tx) {
   const scale = 2;
   const W = 420;
   const H = 640;
@@ -92,9 +95,8 @@ export async function exportReceiptPoster(tx, cards = []) {
   const txH = H - 112;
   drawPerforatedTicket(ctx, txX, txY, txW, txH, 6.5);
 
-  const ch = CHANNELS[tx.channel] || CHANNELS.wechat;
-  const cat = CATEGORIES[tx.category] || CATEGORIES.dining;
-  const card = cards.find((c) => c.id === tx.cardId);
+  const method = PAYMENTS[tx.funding || tx.payment] || PAYMENTS.unknown;
+  const cat = CATEGORIES[tx.category] || CATEGORIES.other;
   const dt = new Date(tx.date);
   const serial = `NO. VL-${dt.getFullYear()}${String(dt.getMonth() + 1).padStart(2, '0')}${String(dt.getDate()).padStart(2, '0')}-${tx.id.slice(-4).toUpperCase()}`;
 
@@ -110,16 +112,16 @@ export async function exportReceiptPoster(tx, cards = []) {
   ctx.fillText(titleText, W / 2, txY + 78);
 
   ctx.font = '700 38px ui-monospace, Menlo, monospace';
-  const prefix = tx.type === 'income' ? '+' : '¥';
-  ctx.fillText(`${prefix}${tx.amount.toFixed(2)}`, W / 2, txY + 130);
+  const prefix = ['income', 'refund'].includes(tx.type) ? '+¥' : '¥';
+  ctx.fillText(`${prefix}${tx.amount.toFixed(2)}`, W / 2, txY + 130, txW - 46);
 
   // Angled Rubber Stamp
   ctx.save();
   ctx.translate(W / 2, txY + 162);
   ctx.rotate(-0.045);
   const stampText = tx.installmentMeta
-    ? `INST ${String(tx.installmentMeta.current).padStart(2, '0')}/${String(tx.installmentMeta.total).padStart(2, '0')} · ${ch.name}`
-    : `STAMPED · ${ch.name}`;
+    ? `INST ${String(tx.installmentMeta.current).padStart(2, '0')}/${String(tx.installmentMeta.total).padStart(2, '0')} · ${method}`
+    : `${TYPES[tx.type]} · ${method}`;
   ctx.font = '700 10.5px ui-monospace, Menlo, monospace';
   const tw = ctx.measureText(stampText).width + 20;
   ctx.strokeStyle = '#E54D1A';
@@ -132,19 +134,16 @@ export async function exportReceiptPoster(tx, cards = []) {
   drawDashedRule(ctx, txX + 22, txX + txW - 22, txY + 198);
 
   // Metadata Key-Values
-  const subRail = SUB_PAY_RAILS.find((r) => r.id === tx.subPay);
   const rows = [
-    ['支付方式', ch.name + (subRail ? ` (${subRail.label})` : '') + (card ? ` · ${card.name}` : '')],
-    ['生活分类', `${cat.symbol} ${cat.name}`],
+    ['扣款账户', method],
+    ['生活分类', cat],
     ['记录时刻', `${dt.getFullYear()}.${String(dt.getMonth() + 1).padStart(2, '0')}.${String(dt.getDate()).padStart(2, '0')} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`]
   ];
   if (tx.installmentMeta) {
     rows.push(['分期总价', `¥${tx.installmentMeta.totalAmount.toFixed(2)} (${tx.installmentMeta.total}期)`]);
   }
-  if (tx.note) {
-    rows.push(['手账备注', tx.note.slice(0, 18)]);
-  }
-
+  // Never include notes, OCR, order numbers or card identifiers in a shared image.
+  if (tx.platform) rows.push(['下单平台', PLATFORMS[tx.platform]]);
   let curY = txY + 232;
   for (const [k, v] of rows) {
     ctx.textAlign = 'left';
@@ -227,7 +226,7 @@ export async function exportMonthlyPoster(summary, year, month) {
 
   ctx.fillStyle = '#8C867A';
   ctx.font = '500 11px ui-monospace, Menlo, monospace';
-  ctx.fillText('TOTAL OUTFLOW / 本月总支出', 50, 178);
+  ctx.fillText('TOTAL OUTFLOW / 本月净支出', 50, 178);
 
   ctx.fillStyle = '#181715';
   ctx.font = '700 38px ui-monospace, Menlo, monospace';
@@ -236,47 +235,49 @@ export async function exportMonthlyPoster(summary, year, month) {
   ctx.fillStyle = '#8C867A';
   ctx.font = '500 12.5px -apple-system, "PingFang SC", sans-serif';
   const budgetNote = summary.budget > 0
-    ? `剩余安全预算 ¥${summary.safeRemaining.toFixed(0)}`
+    ? `${summary.remaining < 0 ? '超支' : '剩余预算'} ¥${Math.abs(summary.remaining).toFixed(2)}`
     : (summary.income > 0 ? `本月收入 +¥${summary.income.toFixed(2)}` : `共记录 ${summary.txs.length} 笔流动`);
   ctx.fillText(budgetNote, 50, 252);
 
   // Channel Spectrum
   ctx.fillStyle = '#8C867A';
   ctx.font = '600 10.5px ui-monospace, Menlo, monospace';
-  ctx.fillText('PAYMENT SPECTRUM / 渠道分布', 32, 306);
+  ctx.fillText('PAYMENT SPECTRUM / 扣款账户', 32, 306);
 
   const entries = Object.entries(summary.byChannel).sort((a, b) => b[1] - a[1]);
+  const comparable = summary.expense > 0 && entries.every(([, value]) => value >= 0);
   let barX = 32;
   const barW = W - 64;
-  entries.forEach(([chId, val]) => {
-    const ch = CHANNELS[chId] || CHANNELS.wechat;
-    const w = summary.expense > 0 ? Math.max(4, (val / summary.expense) * barW) : 0;
-    ctx.fillStyle = ch.color;
-    ctx.fillRect(barX, 318, w - 2, 12);
+  const positive = entries.reduce((n, [, v]) => n + Math.max(0, v), 0);
+  entries.filter(([, v]) => comparable && v > 0).forEach(([chId, val]) => {
+    const color = pigments[chId] || pigments.unknown;
+    const w = val / positive * barW;
+    ctx.fillStyle = color;
+    ctx.fillRect(barX, 318, Math.max(0, w - 2), 12);
     barX += w;
   });
 
-  let ly = 360;
-  entries.slice(0, 6).forEach(([chId, val]) => {
-    const ch = CHANNELS[chId] || CHANNELS.wechat;
-    const pct = summary.expense > 0 ? Math.round((val / summary.expense) * 100) : 0;
-    ctx.fillStyle = ch.color;
+  let ly = 352;
+  entries.slice(0, 8).forEach(([chId, val]) => {
+    const color = pigments[chId] || pigments.unknown;
+    const pct = comparable ? Math.round((val / summary.expense) * 100) : null;
+    ctx.fillStyle = color;
     ctx.fillRect(32, ly - 9, 9, 9);
 
     ctx.textAlign = 'left';
     ctx.fillStyle = '#181715';
     ctx.font = '500 13px -apple-system, "PingFang SC", sans-serif';
-    ctx.fillText(ch.name, 50, ly);
+    ctx.fillText(PAYMENTS[chId], 50, ly);
 
     ctx.textAlign = 'right';
     ctx.fillStyle = '#8C867A';
     ctx.font = '400 12px ui-monospace, Menlo, monospace';
-    ctx.fillText(`${pct}%`, W - 122, ly);
+    ctx.fillText(pct === null ? '' : `${pct}%`, W - 122, ly);
 
     ctx.fillStyle = '#181715';
     ctx.font = '600 13px ui-monospace, Menlo, monospace';
     ctx.fillText(`¥${val.toFixed(2)}`, W - 32, ly);
-    ly += 30;
+    ly += 25;
   });
 
   // Delivery & Flash Spotlight
@@ -286,7 +287,7 @@ export async function exportMonthlyPoster(summary, year, month) {
   ctx.font = '500 12px -apple-system, "PingFang SC", sans-serif';
   const ds = summary.deliveryStats;
   ctx.fillText(
-    `美团外卖 ${ds.meituanCount} 单 (¥${ds.meituanTotal.toFixed(0)})  ·  淘宝闪购 ${ds.taobaoCount} 单 (¥${ds.taobaoTotal.toFixed(0)})`,
+    `美团外卖 ${ds.meituanCount} 单 (¥${ds.meituanTotal.toFixed(2)})  ·  淘宝闪购 ${ds.taobaoCount} 单 (¥${ds.taobaoTotal.toFixed(2)})`,
     32,
     584
   );

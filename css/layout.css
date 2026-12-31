@@ -1,325 +1,105 @@
-/* ==========================================================================
-   VELLUM · 素笺 v2 — Calm Single-Focus Layout (iPhone & iPad Native Serenity)
-   Less, but better. Generous breathing room, one unmistakable focus.
-   ========================================================================== */
+/* The summary and journal share one column on phones, then separate on tablets. */
+.app-shell, .dock-bar { max-width:560px; margin:auto; padding-inline:var(--side) }
+.app-shell { padding-top:var(--top); padding-bottom:calc(var(--dock-height) + 24px) }
+#top-bar { position:relative; z-index:1; background:var(--paper) }
+.header-inner { height:64px; margin:0 -6px 0 4px }
+.brand { gap:8px; font:700 21px var(--serif); letter-spacing:2px; height:48px }
+.seal { width:28px; height:30px; display:grid; place-items:center; background:var(--accent-fill); color:var(--accent-ink); border-radius:8px }
+.ledger-grid, .stats-grid { display:grid; grid-template-columns:minmax(0,1fr); gap:15px }
+.overview, .journal { min-width:0 }
+.tablet-calendar { display:none }
+.dock-wrap { z-index:4; position:fixed; bottom:0; left:0; right:0; border-top:1px solid var(--line); background:var(--paper) }
+.dock-bar { height:calc(var(--dock-height) - 1px); padding:12px calc(var(--side) + 5px) max(18px,var(--bottom)) }
+.dock-tab { gap:6px; font-size:14px; font-weight:500; color:var(--muted); min-height:48px; justify-content:center }
+.dock-tab[aria-current] { color:var(--accent); font-weight:700 }
+.dock-fab { min-height:50px; font-size:16px; padding-inline:23px; gap:8px; border-radius:16px }
+.loading { text-align:center; color:var(--muted); margin-top:24vh }
+.recovery { margin-top:12vh }
+.recovery > * { margin:10px 0 }
 
-/* Seamless iOS Notch / Dynamic Island Status Bar Fill */
-.status-bar-shield {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: var(--safe-top);
-  background: var(--bg-canvas);
-  z-index: 60;
-  pointer-events: none;
+.hero {
+  position:relative; overflow:hidden; border-radius:20px; padding:8px 21px 7px;
+  color:var(--hero-ink); background:var(--hero-bg); box-shadow:0 4px 11px #253d3314;
 }
-
-.app-shell {
-  min-height: 100dvh;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  padding-top: var(--safe-top);
-  padding-bottom: calc(96px + var(--safe-bottom));
+.hero .pattern { position:absolute; top:-10px; right:0; width:143px; height:132px; color:var(--pattern); opacity:.22; pointer-events:none }
+.hero .between, .hero-total { position:relative }
+.hero-label, .hero-date { min-height:44px }
+.hero-label { font-size:14px; color:var(--hero-label); letter-spacing:.7px; gap:7px }
+.hero-date { font-size:13px; color:var(--hero-date) }
+.hero-total {
+  display:block; width:100%; text-align:left; margin:-5px 0 13px; font:600 48px/1.16 var(--sans);
+  letter-spacing:-1.4px; white-space:nowrap;
 }
-
-/* --------------------------------------------------------------------------
-   Ultra-Quiet Top Header (Brand + Month + Single Settings Gear)
-   -------------------------------------------------------------------------- */
-.top-bar {
-  position: sticky;
-  top: 0;
-  z-index: 30;
-  padding: calc(12px + var(--safe-top)) 20px 12px;
-  margin-top: calc(-1 * var(--safe-top));
-  background: var(--bg-glass);
-  backdrop-filter: blur(22px) saturate(180%);
-  -webkit-backdrop-filter: blur(22px) saturate(180%);
-  border-bottom: 0.5px solid var(--line-hairline);
+.hero-total i { margin-right:5px; color:var(--hero-tint); font:400 24px var(--sans); letter-spacing:0 }
+.hero-total em { font-size:31px; font-style:normal; letter-spacing:-.6px }
+.hero-total.long { font-size:clamp(23px,7vw,32px) }
+.hero-total.long em { font-size:.72em }
+.hero-month { min-height:49px; width:100%; border-top:1px solid #ffffff38; font-size:14px; text-align:left }
+.hero-month .row { gap:5px }
+.hero-month strong { font-size:23px; letter-spacing:-.4px; text-align:right; overflow-wrap:anywhere }
+.notice, .filter-caption {
+  width:100%; padding:0 8px; min-height:42px; font-size:13px; color:var(--accent);
+  margin-top:4px; border-bottom:1px solid var(--line);
 }
-
-.top-bar-inner {
-  width: 100%;
-  max-width: 620px;
-  margin: 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+#quick-bar { margin:0 1px; background:var(--surface); border:1px solid var(--border); border-radius:14px }
+#quick-bar:focus-within { border-color:var(--accent) }
+.quick { min-height:46px; padding:0 9px 0 15px; gap:10px; color:var(--muted) }
+.quick .link { min-width:44px }
+.quick input:not([type="checkbox"]), .name-line input:not([type="checkbox"]) { flex:1; background:none; padding:0; border:none; outline:none; height:44px; color:var(--ink) }
+.quick input::placeholder { font-size:14px }
+.preview, .preview-note { border-top:1px solid var(--line); padding:11px 14px }
+.preview-edit { flex:1; text-align:left; overflow-wrap:anywhere }
+.preview-edit small { margin-top:4px }
+.preview-note { display:flex; gap:8px; flex-wrap:wrap; align-items:center; color:var(--secondary); font-size:14px; width:100% }
+.day-group { margin:0 5px }
+.day-title { min-height:44px; padding-top:6px; color:var(--secondary); font-size:13px }
+.day-title h2 { color:var(--ink); font-size:16px }
+.tx-card {
+  width:100%; border-bottom:1px solid var(--line); gap:12px; min-height:61px; padding:7px 0;
+  text-align:left; overflow-wrap:anywhere;
 }
-
-.brand-mark {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
+.glyph { display:grid; place-items:center; background:var(--sand); border-radius:12px; color:var(--gold); width:36px; height:36px; flex:none }
+.glyph.bag, .glyph.rice, .glyph.wallet, .glyph.refund, .glyph.home { background:var(--sage); color:var(--leaf) }
+.glyph.coffee, .glyph.film { background:var(--clay); color:var(--copper) }
+.glyph.burger, .glyph.health { background:var(--blush); color:var(--rose) }
+.tx-copy { flex:1; min-width:0 }
+.tx-copy b { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; font-size:16px; line-height:1.35 }
+.tx-copy small { font-size:12.5px; margin-top:3px; line-height:1.5 }
+.tx-money { font-size:18px; letter-spacing:-.35px; text-align:right; white-space:nowrap }
+.tx-money.wide { font-size:15px }
+.income, .refund { color:var(--success) }
+.transfer { color:var(--secondary) }
+.empty { margin:clamp(30px,8vh,100px) auto; text-align:center }
+.empty-icon { display:grid; width:58px; height:58px; border-radius:20px; background:var(--sage); color:var(--leaf); place-items:center; margin:0 auto 15px }
+.empty p { font-size:14px; margin:7px 0; color:var(--muted) }
+@media (max-width:359px) {
+  :root { --side:12px }
+  .hero { padding-inline:16px }
+  .hero-total { font-size:41px }
+  .hero-date { font-size:12px }
+  .hero-month strong { font-size:19px }
+  .tx-card { gap:9px }
+  .tx-money { font-size:16px }
+  .tx-money.wide { font-size:13px }
+  .dock-fab { padding-inline:16px }
+  .dock-tab { gap:4px }
 }
-
-.brand-seal {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: var(--ink-1);
-  color: var(--ink-inverse);
-  display: grid;
-  place-items: center;
-  position: relative;
-  flex-shrink: 0;
+@media (min-width:800px) {
+  :root { --side:max(28px,env(safe-area-inset-left),env(safe-area-inset-right)) }
+  .app-shell { max-width:1080px }
+  .header-inner { height:84px; margin-left:0 }
+  .ledger-grid, .stats-grid { grid-template-columns:minmax(320px, .92fr) minmax(0, 1.2fr); gap:clamp(28px,4.8vw,64px); align-items:start }
+  .overview { position:sticky; top:22px }
+  .tablet-calendar { display:block; margin-top:20px; padding:8px 6px 0 }
+  .day-title { min-height:52px }
+  .tx-card { min-height:68px; gap:16px }
+  .brand { font-size:23px }
+  .credit { max-width:650px; margin:auto }
 }
-
-.brand-seal::after {
-  content: "";
-  position: absolute;
-  top: 4.5px;
-  right: 4.5px;
-  width: 4.5px;
-  height: 4.5px;
-  border-radius: 50%;
-  background: var(--accent);
+@media (max-height:720px) {
+  .overview { position:static }
 }
-
-.brand-name {
-  font-family: var(--font-serif);
-  font-size: 17px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  color: var(--ink-1);
-}
-
-.brand-ver {
-  font-size: 10.5px;
-  color: var(--ink-3);
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: var(--bg-surface);
-  border: 0.5px solid var(--line-hairline);
-  line-height: 1.2;
-}
-
-.top-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.gear-btn.spinning svg {
-  animation: spin360 0.7s linear infinite;
-}
-
-@keyframes spin360 {
-  to { transform: rotate(360deg); }
-}
-
-.month-nav {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 6px;
-  border-radius: var(--r-pill);
-  background: var(--bg-surface);
-  border: 0.5px solid var(--line-hairline);
-}
-
-.month-nav button {
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  color: var(--ink-2);
-  font-size: 15px;
-  transition: background-color 0.16s, color 0.16s;
-}
-
-.month-nav button:hover {
-  background: var(--bg-surface-2);
-  color: var(--ink-1);
-}
-
-.month-nav-label {
-  font-family: var(--font-mono);
-  font-size: 13px;
-  font-weight: 500;
-  padding: 0 6px;
-  color: var(--ink-1);
-}
-
-.gear-btn {
-  width: 36px;
-  height: 36px;
-  border-radius: var(--r-pill);
-  background: var(--bg-surface);
-  border: 0.5px solid var(--line-hairline);
-  color: var(--ink-2);
-  display: grid;
-  place-items: center;
-  transition: transform 0.16s var(--ease-snappy), color 0.2s, background-color 0.2s;
-}
-
-.gear-btn:hover {
-  color: var(--ink-1);
-  background: var(--bg-elevated);
-}
-
-.gear-btn:active {
-  transform: scale(0.92);
-}
-
-/* --------------------------------------------------------------------------
-   Serene Centered Content Canvas (iPhone & iPad Harmonized)
-   -------------------------------------------------------------------------- */
-.stage-body {
-  width: 100%;
-  max-width: 620px;
-  margin: 0 auto;
-  padding: 20px 18px 28px;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-
-@media (min-width: 768px) {
-  .stage-body {
-    padding: 28px 24px 40px;
-    gap: 22px;
-  }
-}
-
-/* --------------------------------------------------------------------------
-   Floating Liquid Glass Bottom Dock (3 Clear Tabs + 1 Unmistakable + Button)
-   -------------------------------------------------------------------------- */
-.dock-wrap {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 40;
-  padding: 0 18px calc(14px + var(--safe-bottom));
-  pointer-events: none;
-  display: flex;
-  justify-content: center;
-}
-
-.dock-bar {
-  pointer-events: auto;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.dock-pill {
-  height: 60px;
-  padding: 5px;
-  border-radius: var(--r-pill);
-  background: var(--bg-glass-strong);
-  backdrop-filter: blur(26px) saturate(190%);
-  -webkit-backdrop-filter: blur(26px) saturate(190%);
-  border: 0.5px solid var(--line-strong);
-  box-shadow: var(--shadow-lg), var(--glass-specular);
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.dock-tab {
-  height: 46px;
-  padding: 0 16px;
-  border-radius: var(--r-pill);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  color: var(--ink-3);
-  font-size: 13.5px;
-  font-weight: 500;
-  white-space: nowrap;
-  flex-shrink: 0;
-  transition: background-color 0.2s, color 0.2s, transform 0.14s;
-}
-
-.dock-tab svg {
-  width: 18px;
-  height: 18px;
-  stroke-width: 1.8;
-}
-
-.dock-tab.active {
-  background: var(--ink-1);
-  color: var(--ink-inverse);
-}
-
-.dock-tab:active {
-  transform: scale(0.95);
-}
-
-/* Primary Unmistakable Braun Orange "+ 记一笔" Actuator */
-.dock-fab {
-  height: 56px;
-  padding: 0 18px;
-  border-radius: var(--r-pill);
-  background: var(--accent);
-  color: var(--accent-ink);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  white-space: nowrap;
-  flex-shrink: 0;
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35), 0 0 0 0.5px rgba(255, 255, 255, 0.16) inset;
-  transition: transform 0.18s var(--ease-spring), background-color 0.2s;
-}
-
-.dock-fab:hover {
-  background: var(--accent-hover);
-}
-
-.dock-fab:active {
-  transform: scale(0.94);
-}
-
-@media (max-width: 440px) {
-  .top-bar {
-    padding: calc(10px + var(--safe-top)) 14px 10px;
-  }
-  .brand-mark {
-    gap: 6px;
-  }
-  .brand-name {
-    font-size: 16px;
-  }
-  .month-nav-label {
-    font-size: 12.5px;
-    padding: 0 3px;
-  }
-  .gear-btn {
-    width: 34px;
-    height: 34px;
-  }
-  .dock-bar {
-    gap: 8px;
-  }
-  .dock-pill {
-    height: 54px;
-    padding: 4px;
-    gap: 2px;
-  }
-  .dock-tab {
-    height: 44px;
-    padding: 0 11px;
-    font-size: 12.5px;
-    gap: 4px;
-  }
-  .dock-tab svg {
-    width: 16px;
-    height: 16px;
-  }
-  .dock-fab {
-    height: 54px;
-    padding: 0 14px;
-    font-size: 13px;
-    gap: 4px;
-  }
+@media (hover:hover) {
+  .tx-card:hover, .icon-btn:hover, .dock-tab:hover, .rank:hover { background:var(--soft); border-radius:10px }
+  .primary:hover { filter:brightness(1.09) }
 }

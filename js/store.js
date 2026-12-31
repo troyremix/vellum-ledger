@@ -1,463 +1,304 @@
-/* ==========================================================================
-   VELLUM · 素笺 v2 — Clean Local-First Store (Zero Fake Data)
-   ========================================================================== */
+import { createCleanState, PAYMENTS, PLATFORMS, EDITIONS, TYPES } from './constants.js?v=4.0';
+import { parseBackup, requireValue, validateCard, validateTransaction } from './backup.js?v=4.0';
+import {
+  cents, yuan, dayKey, monthKey, validMoney, shiftMonth, periodAmount, pendingInMonth,
+  remainingAmount, makePlan, netCents, pad, stripPeriod
+} from './finance.js?v=4.0';
 
-import { createCleanState } from './constants.js?v=3.2';
+const uid = prefix => prefix + '-' + crypto.randomUUID();
+const find = (list, id) => {
+  const item = list.find(x => x.id === id);
+  requireValue(item, '记录已变更，请重新打开');
+  return item;
+};
+const periodLabel = (p, n) => `${p.title} (第 ${pad(n)}/${pad(p.periods)} 期)`;
+const periodMeta = (p, n) => ({ current: n, total: p.periods, totalAmount: p.totalAmount });
 
-const STORAGE_KEY = 'vellum_ledger_state_v2';
-const LEGACY_KEY = 'vellum_ledger_state_v1';
+export function refundable(state, id, exceptId) {
+  const tx = find(state.transactions, id);
+  const returned = state.transactions.reduce((total, t) =>
+    t.refundOf === id && t.id !== exceptId ? total + cents(t.amount) : total, 0);
+  return yuan(cents(tx.amount) - returned);
+}
 
-class LedgerStore {
-  constructor() {
-    this.state = this.load();
+const orderKey = item => item.orderId ? JSON.stringify([item.sourceKind, item.orderId, item.type]) : '';
+const similarKey = item => [dayKey(new Date(item.date)), item.amount, item.type].join('|');
+
+// Order IDs are authoritative within one source. Day + amount is a hint for review only.
+export function previewImport(state, items) {
+  const orders = new Set(state.transactions.map(orderKey).filter(Boolean));
+  const buckets = new Map();
+  const index = t => {
+    const key = similarKey(t);
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(t);
+  };
+  state.transactions.forEach(index);
+  const fresh = [], possible = [];
+  let duplicates = 0;
+  for (const item of items) {
+    const key = orderKey(item);
+    if (key && orders.has(key)) { duplicates++; continue; }
+    const matches = buckets.get(similarKey(item)) || [];
+    const previous = matches.find(t => !key || !orderKey(t) || item.sourceKind !== t.sourceKind);
+    if (previous) possible.push({ item, previous });
+    else fresh.push(item);
+    if (key) orders.add(key);
+    index(item);
+  }
+  return { fresh, possible, duplicates };
+}
+
+function transaction(input, id = uid('tx')) {
+  const type = input.type ?? 'expense';
+  const platform = input.platform ?? (Object.hasOwn(PLATFORMS, input.channel) ? input.channel : '');
+  const payment = input.payment ?? (input.subPay || (Object.hasOwn(PAYMENTS, input.channel) ? input.channel : 'unknown'));
+  const installmentId = input.installmentId || '';
+  const tx = {
+    id, type, amount: input.amount, couponSaved: input.couponSaved ?? 0,
+    merchant: input.merchant?.trim() || (type === 'expense' ? '日常消费' : TYPES[type]),
+    category: type === 'income' || type === 'transfer' ? type : input.category || 'other',
+    platform, payment, funding: input.funding || '', cardId: input.cardId || '',
+    delivery: input.delivery ?? (input.category === 'delivery'),
+    channel: installmentId ? 'installment' : platform || payment,
+    subPay: platform && payment !== 'unknown' ? payment : '',
+    installmentId, installmentMeta: input.installmentMeta || null, refundOf: input.refundOf || '',
+    note: input.note || '', date: input.date ?? new Date().toISOString(),
+    source: input.source || 'manual', sourceKind: input.sourceKind || '', orderId: input.orderId || ''
+  };
+  validateTransaction(tx);
+  return tx;
+}
+
+// Mutations run synchronously on a private working copy inside database.js.
+// Transactions are immutable rows; a changed row always gets a new object.
+export class LedgerStore {
+  constructor(state = createCleanState()) {
+    const { transactions, ...metadata } = state;
+    this.state = { ...structuredClone(metadata), transactions: transactions.slice() };
   }
 
-  load() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.transactions)) {
-          const validThemes = ['obsidian', 'alabaster', 'celadon'];
-          let nextTheme = parsed.theme;
-          // Smoothly upgrade legacy v2 theme defaults to v3 Obsidian Champagne once
-          if ((parsed.version || 2) < 3 || !validThemes.includes(nextTheme)) {
-            nextTheme = nextTheme === 'braun' ? 'alabaster' : 'obsidian';
-          }
-          const upgraded = { ...createCleanState(), ...parsed, version: 3, theme: nextTheme };
-          if (parsed.version !== 3) this.persist(upgraded);
-          return upgraded;
-        }
-      }
-      // Migrate real user data from v1 ONLY if it was not demo data
-      const legacyRaw = localStorage.getItem(LEGACY_KEY);
-      if (legacyRaw) {
-        const legacy = JSON.parse(legacyRaw);
-        if (legacy && legacy.isDemo === false && Array.isArray(legacy.transactions)) {
-          const migrated = {
-            ...createCleanState(),
-            theme: legacy.theme || 'washi',
-            soundEnabled: legacy.soundEnabled !== false,
-            monthlyBudget: legacy.monthlyBudget || 0,
-            cards: legacy.cards || [],
-            installments: legacy.installments || [],
-            transactions: legacy.transactions
-          };
-          this.persist(migrated);
-          return migrated;
-        }
-      }
-    } catch {
-      // Clean start
-    }
-    const fresh = createCleanState();
-    this.persist(fresh);
-    return fresh;
-  }
+  getState() { return this.state; }
+  exportJSON() { return JSON.stringify(this.state, null, 2); }
 
-  persist(nextState = this.state) {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(nextState));
-    } catch {
-      // Ignore quota errors
-    }
-  }
-
-  getState() {
-    return this.state;
+  importJSON(raw, confirmed = false) {
+    requireValue(confirmed === true, '请先预览并确认替换账本');
+    this.state = parseBackup(raw);
   }
 
   setTheme(theme) {
+    requireValue(EDITIONS.some(e => e.id === theme), '主题无效');
     this.state.theme = theme;
-    this.persist();
   }
 
-  setSoundEnabled(enabled) {
-    this.state.soundEnabled = Boolean(enabled);
-    this.persist();
-  }
+  setSoundEnabled(enabled) { this.state.soundEnabled = Boolean(enabled); }
 
-  setBudget(amount) {
-    const val = Math.max(0, Number(amount) || 0);
-    this.state.monthlyBudget = Math.round(val);
-    this.persist();
+  setBudget(amount, year = new Date().getFullYear(), month = new Date().getMonth()) {
+    const val = Number(amount);
+    requireValue(val === 0 || validMoney(val), '预算金额无效');
+    this.state.budgets[monthKey(year, month)] = val;
   }
 
   clearAllData() {
     const { theme, soundEnabled } = this.state;
     this.state = { ...createCleanState(), theme, soundEnabled };
-    this.persist();
   }
 
-  addTransaction(txInput) {
-    const id = 'tx-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
-    const dateISO = txInput.date || new Date().toISOString();
-    let installmentId = txInput.installmentId || '';
-    let installmentMeta = txInput.installmentMeta || null;
-    let merchant = txInput.merchant || '日常消费';
-
-    const txType = txInput.type === 'income' ? 'income' : 'expense';
-    if (txType === 'expense' && txInput.channel === 'installment' && txInput.installmentPlan && !installmentId) {
-      const plan = txInput.installmentPlan;
-      const curPeriod = Math.min(plan.periods, Math.max(1, parseInt(plan.currentPeriod, 10) || 1));
-      installmentId = 'inst-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
-      const dt = new Date(dateISO);
-      const startYm = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
-      this.state.installments.unshift({
-        id: installmentId,
-        title: merchant,
-        cardId: txInput.cardId || (this.state.cards[0]?.id || ''),
-        totalAmount: Math.round(plan.totalAmount * 100) / 100,
-        periods: plan.periods,
-        paidPeriods: curPeriod,
-        settled: curPeriod >= plan.periods,
-        feeRate: plan.feeRate || 0,
-        monthlyAmount: Math.round(plan.monthlyAmount * 100) / 100,
-        category: txInput.category || 'shopping',
-        startYm
-      });
-      installmentMeta = { current: curPeriod, total: plan.periods, totalAmount: plan.totalAmount };
-      merchant = `${merchant} (第 ${String(curPeriod).padStart(2, '0')}/${String(plan.periods).padStart(2, '0')} 期)`;
+  addTransaction(input) {
+    let tx = transaction(input);
+    if (tx.refundOf) {
+      const original = find(this.state.transactions, tx.refundOf);
+      requireValue(tx.type === 'refund' && original.type === 'expense' &&
+        tx.amount <= refundable(this.state, original.id), '退款金额超过可退金额');
     }
-
-    const tx = {
-      id,
-      type: txInput.type === 'income' ? 'income' : 'expense',
-      amount: Math.round(Number(txInput.amount) * 100) / 100,
-      couponSaved: Math.round((Number(txInput.couponSaved) || 0) * 100) / 100,
-      channel: txInput.channel || 'wechat',
-      subPay: txInput.subPay || '',
-      cardId: txInput.cardId || '',
-      installmentId,
-      installmentMeta,
-      category: txInput.category || 'dining',
-      merchant,
-      note: txInput.note || '',
-      date: dateISO,
-      source: txInput.source || 'manual'
-    };
-
+    if (input.installmentPlan && tx.type === 'expense') tx = this.startPlan(tx, input.installmentPlan);
     this.state.transactions.unshift(tx);
-    this.persist();
     return tx;
   }
 
+  startPlan(tx, input) {
+    const { currentPeriod: n, ...terms } = makePlan(input.totalAmount, input.periods, input.currentPeriod, input.feeRate);
+    const plan = {
+      ...terms, id: uid('inst'), title: stripPeriod(tx.merchant), cardId: tx.cardId,
+      category: tx.category, paidPeriods: n, settled: n === terms.periods,
+      startYm: shiftMonth(dayKey(new Date(tx.date)).slice(0, 7), 1 - n)
+    };
+    this.state.installments.unshift(plan);
+    return {
+      ...tx, amount: periodAmount(plan, n), channel: 'installment', merchant: periodLabel(plan, n),
+      installmentId: plan.id, installmentMeta: periodMeta(plan, n)
+    };
+  }
+
   updateTransaction(id, patch) {
-    const idx = this.state.transactions.findIndex((t) => t.id === id);
-    if (idx === -1) return null;
-    const prev = this.state.transactions[idx];
-    const nextChannel = patch.channel || prev.channel;
-    const nextType = patch.type || prev.type;
-
-    // Case A: Was an installment, switched away from installment or switched to income -> detach & clean up orphaned plan
-    if (prev.installmentId && (nextChannel !== 'installment' || nextType === 'income')) {
-      const oldInstId = prev.installmentId;
-      const otherLinked = this.state.transactions.filter((t) => t.id !== id && t.installmentId === oldInstId);
-      if (otherLinked.length === 0) {
-        this.state.installments = this.state.installments.filter((p) => p.id !== oldInstId);
-      }
-      this.state.transactions[idx] = {
-        ...prev,
-        ...patch,
-        installmentId: '',
-        installmentMeta: null
-      };
-      this.persist();
-      return this.state.transactions[idx];
-    }
-
-    // Case B: Still an installment with existing plan -> sync plan fields & title cleanly
-    if (prev.installmentId && nextChannel === 'installment' && nextType === 'expense') {
-      const plan = this.state.installments.find((p) => p.id === prev.installmentId);
-      const cleanBaseTitle = (patch.merchant || prev.merchant).replace(/\s*\(第\s*\d+\/\d+\s*期\)\s*$/, '').trim();
-      const instPatch = patch.installmentPlan;
-      if (plan) {
-        const periods = instPatch?.periods || plan.periods;
-        const curPeriod = Math.min(periods, Math.max(1, instPatch?.currentPeriod || prev.installmentMeta?.current || plan.paidPeriods));
-        const monthly = Math.round((instPatch?.monthlyAmount ?? Number(patch.amount ?? prev.amount)) * 100) / 100;
-        const totalAmt = Math.round((instPatch?.totalAmount ?? monthly * periods) * 100) / 100;
-        plan.title = cleanBaseTitle || plan.title;
-        plan.periods = periods;
-        plan.paidPeriods = curPeriod;
-        plan.monthlyAmount = monthly;
-        plan.totalAmount = totalAmt;
-        plan.settled = curPeriod >= periods;
-
-        this.state.transactions[idx] = {
-          ...prev,
-          ...patch,
-          amount: monthly,
-          merchant: `${plan.title} (第 ${String(curPeriod).padStart(2, '0')}/${String(periods).padStart(2, '0')} 期)`,
-          installmentMeta: { current: curPeriod, total: periods, totalAmount: totalAmt }
-        };
-        delete this.state.transactions[idx].installmentPlan;
-        this.persist();
-        return this.state.transactions[idx];
-      }
-    }
-
-    // Case C: Normal expense converted INTO a new installment -> create linked installment plan
-    if (!prev.installmentId && nextChannel === 'installment' && nextType === 'expense' && patch.installmentPlan) {
-      const plan = patch.installmentPlan;
-      const curPeriod = Math.min(plan.periods, Math.max(1, parseInt(plan.currentPeriod, 10) || 1));
-      const newInstId = 'inst-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
-      const baseTitle = (patch.merchant || prev.merchant || '分期消费').replace(/\s*\(第\s*\d+\/\d+\s*期\)\s*$/, '').trim();
-      const dt = new Date(prev.date);
-      const startYm = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
-      this.state.installments.unshift({
-        id: newInstId,
-        title: baseTitle,
-        cardId: patch.cardId || prev.cardId || (this.state.cards[0]?.id || ''),
-        totalAmount: Math.round(plan.totalAmount * 100) / 100,
-        periods: plan.periods,
-        paidPeriods: curPeriod,
-        settled: curPeriod >= plan.periods,
-        feeRate: plan.feeRate || 0,
-        monthlyAmount: Math.round(plan.monthlyAmount * 100) / 100,
-        category: patch.category || prev.category || 'shopping',
-        startYm
-      });
-      this.state.transactions[idx] = {
-        ...prev,
-        ...patch,
-        amount: Math.round(plan.monthlyAmount * 100) / 100,
-        merchant: `${baseTitle} (第 ${String(curPeriod).padStart(2, '0')}/${String(plan.periods).padStart(2, '0')} 期)`,
-        installmentId: newInstId,
-        installmentMeta: { current: curPeriod, total: plan.periods, totalAmount: Math.round(plan.totalAmount * 100) / 100 }
-      };
-      delete this.state.transactions[idx].installmentPlan;
-      this.persist();
-      return this.state.transactions[idx];
-    }
-
-    // Standard update
-    const cleanPatch = { ...patch };
-    delete cleanPatch.installmentPlan;
-    this.state.transactions[idx] = { ...prev, ...cleanPatch };
-    this.persist();
-    return this.state.transactions[idx];
+    const prev = find(this.state.transactions, id);
+    const idx = this.state.transactions.indexOf(prev);
+    let tx = transaction({ ...prev, ...patch, refundOf: prev.refundOf, installmentId: prev.installmentId,
+      installmentMeta: prev.installmentMeta }, id);
+    if (prev.installmentId) {
+      const plan = find(this.state.installments, prev.installmentId);
+      requireValue(tx.type === 'expense', '请先在分期管理中解除关联');
+      // A receipt edit can never change the plan's terms, progress or other receipts.
+      tx.merchant = periodLabel({ ...plan, title: stripPeriod(tx.merchant) }, prev.installmentMeta.current);
+    } else if (patch.installmentPlan && tx.type === 'expense') tx = this.startPlan(tx, patch.installmentPlan);
+    this.state.transactions[idx] = tx;
+    return tx;
   }
 
   deleteTransaction(id) {
-    const target = this.state.transactions.find((t) => t.id === id);
-    this.state.transactions = this.state.transactions.filter((t) => t.id !== id);
-    // Keep linked installment plan synchronized when deleting an installment transaction
-    if (target && target.installmentId) {
-      const remainingLinked = this.state.transactions.filter((t) => t.installmentId === target.installmentId);
-      if (remainingLinked.length === 0) {
-        this.state.installments = this.state.installments.filter((p) => p.id !== target.installmentId);
-      } else {
-        const plan = this.state.installments.find((p) => p.id === target.installmentId);
-        if (plan && plan.paidPeriods > 1) {
-          plan.paidPeriods -= 1;
-          plan.settled = false;
-        }
+    const t = find(this.state.transactions, id);
+    requireValue(!this.state.transactions.some(x => x.refundOf === id), '请先处理这笔消费的关联退款');
+    this.state.transactions = this.state.transactions.filter(x => x.id !== id);
+    if (t.installmentId) {
+      const plan = find(this.state.installments, t.installmentId);
+      const linked = this.state.transactions.filter(x => x.installmentId === plan.id);
+      if (!linked.length) this.deleteInstallment(plan.id);
+      else {
+        plan.paidPeriods = Math.max(...linked.map(x => x.installmentMeta.current));
+        plan.settled = Boolean(plan.closed || plan.paidPeriods === plan.periods);
       }
     }
-    this.persist();
+    return t;
   }
 
   bulkImportTransactions(items) {
-    const existingKeys = new Set(
-      this.state.transactions.map((t) => `${t.date.slice(0, 16)}|${t.amount}|${t.merchant}`)
-    );
-    let added = 0;
+    const orders = new Set(this.state.transactions.map(orderKey).filter(Boolean));
+    const rows = [];
     for (const item of items) {
-      const key = `${(item.date || '').slice(0, 16)}|${item.amount}|${item.merchant}`;
-      if (existingKeys.has(key)) continue;
-      existingKeys.add(key);
-      this.state.transactions.push({
-        id: 'tx-imp-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
-        type: item.type || 'expense',
-        amount: item.amount,
-        couponSaved: item.couponSaved || 0,
-        channel: item.channel || 'alipay',
-        subPay: item.subPay || '',
-        cardId: item.cardId || '',
-        category: item.category || 'dining',
-        merchant: item.merchant,
-        note: item.note || '',
-        date: item.date || new Date().toISOString(),
-        source: 'csv'
-      });
-      added++;
+      const key = orderKey(item);
+      if (key && orders.has(key)) continue;
+      if (key) orders.add(key);
+      rows.push(transaction({ ...item, source: 'csv' }));
     }
-    this.state.transactions.sort((a, b) => new Date(b.date) - new Date(a.date));
-    this.persist();
-    return added;
+    this.state.transactions = rows.concat(this.state.transactions);
+    return rows.length;
   }
 
-  advanceInstallment(id) {
-    const plan = this.state.installments.find((p) => p.id === id);
-    if (!plan || plan.settled || plan.paidPeriods >= plan.periods) return null;
-    plan.paidPeriods += 1;
-    if (plan.paidPeriods >= plan.periods) plan.settled = true;
-    return this.addTransaction({
-      type: 'expense',
-      amount: plan.monthlyAmount,
-      channel: 'installment',
-      cardId: plan.cardId,
-      installmentId: plan.id,
-      installmentMeta: { current: plan.paidPeriods, total: plan.periods, totalAmount: plan.totalAmount },
-      category: plan.category || 'shopping',
-      merchant: `${plan.title} (第 ${String(plan.paidPeriods).padStart(2, '0')}/${String(plan.periods).padStart(2, '0')} 期)`,
-      note: '分期入账',
-      source: 'installment'
+  advanceInstallment(id, date = new Date().toISOString(), payoff = false) {
+    const plan = find(this.state.installments, id);
+    if (plan.settled || plan.paidPeriods >= plan.periods) return null;
+    const n = payoff ? plan.periods : plan.paidPeriods + 1;
+    requireValue(!this.state.transactions.some(t => t.installmentId === id && t.installmentMeta.current === n),
+      '该期已记过，请刷新');
+    const amount = payoff ? remainingAmount(plan) : periodAmount(plan, n);
+    const tx = this.addTransaction({
+      amount, date, payment: 'credit', cardId: plan.cardId,
+      installmentId: id, installmentMeta: periodMeta(plan, n), category: plan.category,
+      merchant: payoff ? plan.title + ' · 提前结清' : periodLabel(plan, n), source: 'installment'
     });
+    plan.paidPeriods = n;
+    plan.settled = n === plan.periods;
+    return tx;
   }
 
   updateInstallment(id, patch) {
-    const plan = this.state.installments.find((p) => p.id === id);
-    if (!plan) return null;
-    const periods = Math.max(2, Math.min(36, parseInt(patch.periods, 10) || plan.periods));
-    const paidPeriods = Math.max(1, Math.min(periods, parseInt(patch.paidPeriods, 10) || plan.paidPeriods));
-    const monthlyAmount = Math.round((Number(patch.monthlyAmount) || plan.monthlyAmount) * 100) / 100;
-    const totalAmount = patch.totalAmount !== undefined
-      ? Math.round(Number(patch.totalAmount) * 100) / 100
-      : Math.round(monthlyAmount * periods * 100) / 100;
-
-    plan.title = (patch.title || plan.title).trim();
-    plan.periods = periods;
-    plan.paidPeriods = paidPeriods;
-    plan.monthlyAmount = monthlyAmount;
-    plan.totalAmount = totalAmount;
-    plan.settled = paidPeriods >= periods;
-
-    // Also sync the latest linked transaction amount & label so ledger and installment tab match
-    const latestTx = this.state.transactions.find((t) => t.installmentId === id);
-    if (latestTx) {
-      latestTx.amount = monthlyAmount;
-      latestTx.merchant = `${plan.title} (第 ${String(paidPeriods).padStart(2, '0')}/${String(periods).padStart(2, '0')} 期)`;
-      latestTx.installmentMeta = { current: paidPeriods, total: periods, totalAmount };
+    const p = find(this.state.installments, id);
+    const title = patch.title.trim();
+    requireValue(title, '请填写计划名称');
+    const periods = Number(patch.periods ?? p.periods);
+    const monthly = Number(patch.monthlyAmount ?? p.monthlyAmount);
+    if (monthly !== p.monthlyAmount || periods !== p.periods) {
+      requireValue(periods >= p.paidPeriods && !p.settled, '总期数不能少于已记期数');
+      const terms = makePlan(monthly, periods, p.paidPeriods, 0, true);
+      p.periods = periods;
+      p.monthlyAmount = monthly;
+      p.totalAmount = terms.totalAmount;
+      p.feeRate = 0;
+      p.settled = p.paidPeriods === periods;
     }
-    this.persist();
-    return plan;
+    this.state.transactions = this.state.transactions.map(t => {
+      if (t.installmentId !== p.id) return t;
+      const n = t.installmentMeta.current;
+      return { ...t, merchant: periodLabel({ ...p, title }, n), installmentMeta: periodMeta(p, n) };
+    });
+    p.title = title;
+    return p;
   }
 
-  settleInstallment(id) {
-    const plan = this.state.installments.find((p) => p.id === id);
-    if (!plan) return;
-    plan.paidPeriods = plan.periods;
+  settleInstallment(id, recordPayment = false, date) {
+    if (recordPayment) return this.advanceInstallment(id, date, true);
+    const plan = find(this.state.installments, id);
+    plan.closed = true;
     plan.settled = true;
-    this.persist();
   }
 
   deleteInstallment(id) {
-    this.state.installments = this.state.installments.filter((p) => p.id !== id);
-    // Clear dangling installmentId references on historical transactions
-    this.state.transactions.forEach((t) => {
-      if (t.installmentId === id) {
-        t.installmentId = '';
-      }
-    });
-    this.persist();
+    this.state.installments = this.state.installments.filter(p => p.id !== id);
+    this.state.transactions = this.state.transactions.map(t => t.installmentId === id
+      ? { ...t, installmentId: '', installmentMeta: null, channel: t.platform || t.payment } : t);
   }
 
   addCreditCard(card) {
-    const id = 'cc-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
-    this.state.cards.push({
-      id,
-      bank: card.bank || '信用卡',
-      name: card.name || '我的信用卡',
-      last4: String(card.last4 || '0000').slice(-4),
-      billingDay: Math.min(28, Math.max(1, parseInt(card.billingDay, 10) || 10)),
-      dueDay: Math.min(28, Math.max(1, parseInt(card.dueDay, 10) || 28)),
-      limit: Number(card.limit) || 0
-    });
-    this.persist();
+    const c = { id: uid('cc'), name: card.name.trim(), bank: card.name.trim(), last4: card.last4,
+      billingDay: Number(card.billingDay), dueDay: Number(card.dueDay) };
+    validateCard(c);
+    this.state.cards.push(c);
   }
 
   deleteCreditCard(id) {
-    this.state.cards = this.state.cards.filter((c) => c.id !== id);
-    this.persist();
-  }
-
-  exportJSON() {
-    return JSON.stringify(this.state, null, 2);
-  }
-
-  importJSON(rawString) {
-    const parsed = JSON.parse(rawString);
-    if (!parsed || !Array.isArray(parsed.transactions)) {
-      throw new Error('备份文件格式不正确');
-    }
-    this.state = { ...createCleanState(), ...parsed };
-    this.persist();
+    this.state.cards = this.state.cards.filter(c => c.id !== id);
+    this.state.transactions = this.state.transactions.map(t => t.cardId === id ? { ...t, cardId: '' } : t);
+    for (const p of this.state.installments) if (p.cardId === id) p.cardId = '';
   }
 }
 
+export const store = new LedgerStore();
+
 export function getMonthTransactions(transactions, year, month) {
-  return transactions
-    .filter((t) => {
-      const d = new Date(t.date);
-      return d.getFullYear() === year && d.getMonth() === month;
-    })
-    .sort((a, b) => new Date(b.date) - new Date(a.date));
+  return transactions.filter(t => {
+    const d = new Date(t.date);
+    return d.getFullYear() === year && d.getMonth() === month;
+  }).sort((a, b) => new Date(b.date) - new Date(a.date));
 }
 
 export function computeMonthSummary(state, year, month) {
   const txs = getMonthTransactions(state.transactions, year, month);
-  let expense = 0;
-  let income = 0;
-  let couponSaved = 0;
-  let installmentSpent = 0;
-  const byChannel = {};
-  const byDay = {};
-
+  const byChannel = {}, byDay = {}, byPlatform = {}, byPayment = {};
+  let expense = 0, income = 0, couponSaved = 0, installmentSpent = 0;
+  const add = (map, key, value) => { map[key] = (map[key] || 0) + value; };
+  const deliveryStats = { meituanCount: 0, meituanTotal: 0, taobaoCount: 0, taobaoTotal: 0 };
   for (const t of txs) {
-    if (t.type === 'income') {
-      income += t.amount;
-      continue;
+    if (t.type === 'income') income += cents(t.amount);
+    const net = netCents(t);
+    if (!net) continue;
+    expense += net;
+    if (t.installmentId) installmentSpent += net;
+    if (t.type === 'expense') couponSaved += cents(t.couponSaved || 0);
+    add(byDay, new Date(t.date).getDate(), net);
+    add(byChannel, t.funding || t.payment || 'unknown', net);
+    add(byPayment, t.payment || 'unknown', net);
+    if (t.platform) add(byPlatform, t.platform, net);
+    if (t.delivery && ['meituan', 'taobao_flash'].includes(t.platform)) {
+      const rail = t.platform === 'meituan' ? 'meituan' : 'taobao';
+      if (t.type === 'expense') deliveryStats[rail + 'Count']++;
+      deliveryStats[rail + 'Total'] += net;
     }
-    expense += t.amount;
-    couponSaved += t.couponSaved || 0;
-    if (t.channel === 'installment') installmentSpent += t.amount;
-    byChannel[t.channel] = (byChannel[t.channel] || 0) + t.amount;
-    const day = new Date(t.date).getDate();
-    byDay[day] = (byDay[day] || 0) + t.amount;
   }
-
-  const now = new Date();
-  const isCurrentMonth = now.getFullYear() === year && now.getMonth() === month;
-  const bookedPlanIds = new Set(txs.filter((t) => t.installmentId).map((t) => t.installmentId));
-  const activePlans = isCurrentMonth
-    ? state.installments.filter((p) => !p.settled && p.paidPeriods < p.periods)
-    : [];
-  const committedInstallments = activePlans.reduce((sum, p) => sum + p.monthlyAmount, 0);
-  const remainingUnbookedInst = activePlans
-    .filter((p) => !bookedPlanIds.has(p.id))
-    .reduce((sum, p) => sum + p.monthlyAmount, 0);
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const budget = state.monthlyBudget || 0;
-  const safeRemaining = budget > 0 ? Math.max(0, budget - expense - remainingUnbookedInst) : 0;
-
-  const meituanTxs = txs.filter((t) => t.type === 'expense' && t.channel === 'meituan');
-  const taobaoTxs = txs.filter((t) => t.type === 'expense' && t.channel === 'taobao_flash');
-
+  for (const map of [byChannel, byDay, byPlatform, byPayment]) {
+    for (const key of Object.keys(map)) map[key] = yuan(map[key]);
+  }
+  deliveryStats.taobaoTotal = yuan(deliveryStats.taobaoTotal);
+  deliveryStats.meituanTotal = yuan(deliveryStats.meituanTotal);
+  const ym = monthKey(year, month);
+  const budget = state.budgets?.[ym] ?? state.monthlyBudget ?? 0;
+  const pending = state.installments.reduce((n, p) => n + cents(pendingInMonth(p, ym)), 0);
   return {
-    txs,
-    expense,
-    income,
-    couponSaved,
-    installmentSpent,
-    remainingUnbookedInst,
-    committedInstallments,
-    budget,
-    safeRemaining,
-    daysInMonth,
-    byChannel,
-    byDay,
-    deliveryStats: {
-      meituanCount: meituanTxs.length,
-      meituanTotal: meituanTxs.reduce((s, t) => s + t.amount, 0),
-      meituanSaved: meituanTxs.reduce((s, t) => s + (t.couponSaved || 0), 0),
-      taobaoCount: taobaoTxs.length,
-      taobaoTotal: taobaoTxs.reduce((s, t) => s + t.amount, 0),
-      taobaoSaved: taobaoTxs.reduce((s, t) => s + (t.couponSaved || 0), 0)
-    }
+    txs, byDay, byChannel, byPayment, byPlatform, deliveryStats, expense: yuan(expense), income: yuan(income),
+    couponSaved: yuan(couponSaved), installmentSpent: yuan(installmentSpent), remainingUnbookedInst: yuan(pending),
+    daysInMonth: new Date(year, month + 1, 0).getDate(), budget,
+    safeRemaining: yuan(cents(budget) - expense - pending), remaining: yuan(cents(budget) - expense),
+    spentPct: budget > 0 ? Math.round(expense / cents(budget) * 100) : 0
   };
 }
 
+export function computeInstallmentWaterfall(plans, refDate = new Date()) {
+  return Array.from({ length: 6 }, (_, offset) => {
+    const date = new Date(refDate.getFullYear(), refDate.getMonth() + offset, 1);
+    const ym = monthKey(date.getFullYear(), date.getMonth());
+    const total = plans.reduce((sum, p) => sum + cents(pendingInMonth(p, ym)), 0);
+    return { ym, label: `${date.getMonth() + 1}月`, total: yuan(total) };
+  });
+}
 export function computeCardGraceInfo(card, today = new Date()) {
   const y = today.getFullYear();
   const m = today.getMonth();
@@ -477,27 +318,3 @@ export function computeCardGraceInfo(card, today = new Date()) {
     dueLabel: `${dueDate.getMonth() + 1}/${dueDate.getDate()}`
   };
 }
-
-export function computeInstallmentWaterfall(installments, refDate = new Date()) {
-  const active = installments.filter((p) => !p.settled && p.paidPeriods < p.periods);
-  const months = [];
-  for (let offset = 0; offset < 6; offset++) {
-    const dt = new Date(refDate.getFullYear(), refDate.getMonth() + offset, 1);
-    let total = 0;
-    for (const plan of active) {
-      const remaining = plan.periods - plan.paidPeriods;
-      // offset 0 = current month's ongoing monthly commitment; offset >= 1 = remaining future months
-      if (offset === 0 || remaining >= offset) {
-        total += plan.monthlyAmount;
-      }
-    }
-    months.push({
-      label: `${dt.getMonth() + 1}月`,
-      fullLabel: `${dt.getFullYear()}年${dt.getMonth() + 1}月`,
-      total: Math.round(total * 100) / 100
-    });
-  }
-  return months;
-}
-
-export const store = new LedgerStore();

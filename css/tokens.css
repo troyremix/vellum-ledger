@@ -1,250 +1,143 @@
-/* ==========================================================================
-   VELLUM · 素笺 v3.0 — Quiet-Luxury Color System
-   Edition I  (Default): 黑曜鎏金 · Obsidian Champagne (Leica × Apple Titanium)
-   Edition II (Light):   温润羊皮 · Alabaster Silk (Loro Piana × Aesop Paper)
-   Edition III (Slate):  松烟青瓷 · Celadon Ink (Kyoto Slate × Pale Gold)
-   ========================================================================== */
-
+/* Warm paper, dark ink. Keep both existing dark editions for returning users. */
 :root {
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Inter", "Helvetica Neue", sans-serif;
-  --font-serif: "Songti SC", "STSong", "Noto Serif SC", "New York", Georgia, serif;
-  --font-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
-
-  --r-sm: 12px;
-  --r-md: 18px;
-  --r-lg: 24px;
-  --r-pill: 9999px;
-
-  --ease-spring: cubic-bezier(0.22, 1.16, 0.36, 1);
-  --ease-snappy: cubic-bezier(0.16, 1, 0.3, 1);
-
-  --safe-top: env(safe-area-inset-top, 0px);
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
-
-  /* Refined Mineral Channel Pigments (Harmonized, Never Garish) */
-  --ch-wechat: #5BB98B;
-  --ch-alipay: #5B9BD5;
-  --ch-credit: #9388D9;
-  --ch-meituan: #DDA44B;
-  --ch-taobao: #D9785F;
-  --ch-installment: #D4A36A;
+  color-scheme: light;
+  --paper:#faf9f5;
+  --surface:#fffefa;
+  --key:#fff;
+  --soft:#eaece5;
+  --strong-soft:#e6ebe5;
+  --ink:#222a27;
+  --secondary:#4c5a54;
+  --muted:#61675f;
+  --line:#e4e5dd;
+  --border:#d9dcd2;
+  --accent:#205744;
+  --accent-fill:#194638;
+  --accent-ink:#fffdf5;
+  --success:#236345;
+  --danger:#a14231;
+  --hero-bg:linear-gradient(120deg, #14372f, #244d42);
+  --hero-ink:#fffdf5;
+  --hero-label:#f2e8d3;
+  --hero-date:#dbe4da;
+  --hero-tint:#f4e3b7;
+  --pattern:#b8ccb3;
+  --gold:#805423;
+  --sand:#f1e9dc;
+  --sage:#e3eee8;
+  --leaf:#275442;
+  --copper:#914a29;
+  --clay:#f5e9df;
+  --rose:#904632;
+  --blush:#f1e9e2;
+  --scrim:rgba(20,33,31,.61);
+  --sans:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,"PingFang SC","Noto Sans CJK SC",sans-serif;
+  --serif:"Songti SC","STSong","Noto Serif CJK SC",serif;
+  --bottom:env(safe-area-inset-bottom,0px);
+  --top:env(safe-area-inset-top,0px);
+  --side:max(16px,env(safe-area-inset-left,0px),env(safe-area-inset-right,0px));
+  --dock-height:calc(64px + max(18px,var(--bottom)));
 }
-
-/* --------------------------------------------------------------------------
-   Edition I (Default): 黑曜鎏金 · Obsidian Champagne
-   -------------------------------------------------------------------------- */
-:root,
 [data-theme="obsidian"] {
-  --bg-canvas: #0A0B0E;
-  --bg-canvas-glow: radial-gradient(120% 45% at 50% 0%, #171820 0%, #0A0B0E 60%);
-  --bg-surface: #14151B;
-  --bg-surface-2: #1C1E26;
-  --bg-elevated: #191B22;
-  --bg-glass: rgba(15, 16, 21, 0.78);
-  --bg-glass-strong: rgba(20, 22, 29, 0.92);
-  --bg-receipt: #171920;
-
-  /* Scheme A Sculpted Hero Surface */
-  --hero-bg: linear-gradient(155deg, #1E2029 0%, #13141A 100%);
-  --hero-ink: #F4EFE6;
-  --hero-muted: #989389;
-  --hero-border: rgba(232, 218, 196, 0.12);
-  --hero-track: rgba(255, 255, 255, 0.09);
-
-  --ink-1: #F3EFE7;
-  --ink-2: #9B968D;
-  --ink-3: #63605A;
-  --ink-inverse: #12110E;
-
-  --line-hairline: rgba(236, 225, 206, 0.085);
-  --line-strong: rgba(236, 225, 206, 0.15);
-  --line-dashed: rgba(236, 225, 206, 0.14);
-  --cell-empty-bg: rgba(243, 239, 231, 0.07);
-  --cell-empty-border: rgba(243, 239, 231, 0.22);
-  --cell-paid: #DED8CC;
-
-  /* Champagne Bronze Gold Focal Accent */
-  --accent: #D4A36A;
-  --accent-hover: #E1B37D;
-  --accent-soft: rgba(212, 163, 106, 0.14);
-  --accent-ink: #14110B;
-
-  --positive: #6BBF9B;
-  --positive-soft: rgba(107, 191, 155, 0.14);
-  --danger: #D96B6B;
-  --danger-soft: rgba(217, 107, 107, 0.14);
-
-  /* Sculpted Metallic Keypad */
-  --key-bg: #1E2028;
-  --key-bg-alt: #262933;
-  --key-ink: #F3EFE7;
-  --key-border: rgba(236, 225, 206, 0.08);
-  --key-shadow: 0 2px 0 rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 248, 236, 0.06);
-  --key-shadow-active: inset 0 2px 4px rgba(0, 0, 0, 0.55);
-
-  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.24);
-  --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.38);
-  --shadow-lg: 0 22px 54px rgba(0, 0, 0, 0.62);
-  --glass-specular: inset 0 0.5px 0 rgba(255, 245, 230, 0.1);
-  --grain-opacity: 0.025;
+  color-scheme:dark;
+  --paper:#101116;
+  --surface:#1a1b22;
+  --key:#23252d;
+  --ink:#f6f1e8;
+  --secondary:#d1cbc3;
+  --muted:#aea99f;
+  --soft:#27282f;
+  --strong-soft:#303138;
+  --border:#3a3a43;
+  --line:#30323b;
+  --accent:#e7c18b;
+  --accent-fill:#dfb67e;
+  --accent-ink:#211b12;
+  --hero-bg:linear-gradient(125deg,#292932,#202126 65%,#383124);
+  --hero-ink:#fffbf0;
+  --hero-label:#f1d8b4;
+  --hero-date:#ddd5c8;
+  --hero-tint:#e9bf7e;
+  --pattern:#dabb8e;
+  --scrim:#040509b8;
 }
-
-/* --------------------------------------------------------------------------
-   Edition II (Daylight Luxury): 温润羊皮 · Alabaster Silk
-   -------------------------------------------------------------------------- */
-[data-theme="alabaster"] {
-  --bg-canvas: #F0EDE6;
-  --bg-canvas-glow: linear-gradient(180deg, #EEEAE1 0%, #F3F0EA 100%);
-  --bg-surface: #FAF9F6;
-  --bg-surface-2: #E8E4DA;
-  --bg-elevated: #FFFFFF;
-  --bg-glass: rgba(246, 244, 238, 0.8);
-  --bg-glass-strong: rgba(252, 251, 248, 0.94);
-  --bg-receipt: #FFFEFC;
-
-  /* Signature Dark Espresso Velvet Hero Card Floating on Alabaster Paper */
-  --hero-bg: linear-gradient(155deg, #211F1C 0%, #151412 100%);
-  --hero-ink: #F5F1E8;
-  --hero-muted: #A49D91;
-  --hero-border: rgba(212, 163, 106, 0.18);
-  --hero-track: rgba(255, 255, 255, 0.12);
-
-  --ink-1: #181715;
-  --ink-2: #625D54;
-  --ink-3: #969084;
-  --ink-inverse: #FAF8F3;
-
-  --line-hairline: rgba(24, 23, 21, 0.075);
-  --line-strong: rgba(24, 23, 21, 0.14);
-  --line-dashed: rgba(24, 23, 21, 0.14);
-  --cell-empty-bg: rgba(24, 23, 21, 0.055);
-  --cell-empty-border: rgba(24, 23, 21, 0.18);
-  --cell-paid: #262420;
-
-  --accent: #B87B3E;
-  --accent-hover: #A36A31;
-  --accent-soft: rgba(184, 123, 62, 0.12);
-  --accent-ink: #FFFFFF;
-
-  --positive: #2D7A5B;
-  --positive-soft: rgba(45, 122, 91, 0.11);
-  --danger: #B84242;
-  --danger-soft: rgba(184, 66, 66, 0.1);
-
-  --key-bg: #F6F4EE;
-  --key-bg-alt: #E9E5DB;
-  --key-ink: #181715;
-  --key-border: rgba(24, 23, 21, 0.09);
-  --key-shadow: 0 2px 0 rgba(24, 23, 21, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --key-shadow-active: inset 0 1.5px 3px rgba(24, 23, 21, 0.12);
-
-  --shadow-sm: 0 1px 3px rgba(24, 23, 21, 0.04), 0 4px 14px rgba(24, 23, 21, 0.03);
-  --shadow-md: 0 8px 24px rgba(24, 23, 21, 0.08);
-  --shadow-lg: 0 18px 46px rgba(24, 23, 21, 0.14);
-  --glass-specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.9);
-  --grain-opacity: 0.032;
-}
-
-/* --------------------------------------------------------------------------
-   Edition III (Kyoto Slate): 松烟青瓷 · Celadon Ink
-   -------------------------------------------------------------------------- */
 [data-theme="celadon"] {
-  --bg-canvas: #0C1211;
-  --bg-canvas-glow: radial-gradient(120% 45% at 50% 0%, #152220 0%, #0C1211 60%);
-  --bg-surface: #131B19;
-  --bg-surface-2: #1B2623;
-  --bg-elevated: #17211F;
-  --bg-glass: rgba(13, 20, 19, 0.8);
-  --bg-glass-strong: rgba(19, 27, 25, 0.93);
-  --bg-receipt: #161F1D;
-
-  --hero-bg: linear-gradient(155deg, #1B2A27 0%, #111A18 100%);
-  --hero-ink: #EEF2EE;
-  --hero-muted: #8B9B96;
-  --hero-border: rgba(204, 178, 128, 0.15);
-  --hero-track: rgba(255, 255, 255, 0.09);
-
-  --ink-1: #EEF2EE;
-  --ink-2: #92A19C;
-  --ink-3: #5D6D68;
-  --ink-inverse: #0D1412;
-
-  --line-hairline: rgba(215, 232, 224, 0.085);
-  --line-strong: rgba(215, 232, 224, 0.16);
-  --line-dashed: rgba(215, 232, 224, 0.14);
-  --cell-empty-bg: rgba(238, 242, 238, 0.07);
-  --cell-empty-border: rgba(238, 242, 238, 0.22);
-  --cell-paid: #D4DFD9;
-
-  --accent: #CCB280;
-  --accent-hover: #DBC496;
-  --accent-soft: rgba(204, 178, 128, 0.14);
-  --accent-ink: #111815;
-
-  --positive: #74C7A3;
-  --positive-soft: rgba(116, 199, 163, 0.14);
-  --danger: #DA7373;
-  --danger-soft: rgba(218, 115, 115, 0.14);
-
-  --key-bg: #1B2523;
-  --key-bg-alt: #24312E;
-  --key-ink: #EEF2EE;
-  --key-border: rgba(215, 232, 224, 0.08);
-  --key-shadow: 0 2px 0 rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --key-shadow-active: inset 0 2px 4px rgba(0, 0, 0, 0.5);
-
-  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.25);
-  --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.4);
-  --shadow-lg: 0 22px 54px rgba(0, 0, 0, 0.6);
-  --glass-specular: inset 0 0.5px 0 rgba(235, 250, 244, 0.09);
-  --grain-opacity: 0.025;
+  color-scheme:dark;
+  --paper:#0c1715;
+  --surface:#172420;
+  --key:#1a2d28;
+  --ink:#f2f7f1;
+  --secondary:#c8e1d8;
+  --muted:#abc2bb;
+  --soft:#223932;
+  --strong-soft:#29463d;
+  --border:#37534a;
+  --line:#2a4139;
+  --accent:#a4d8c6;
+  --accent-fill:#99d3bf;
+  --accent-ink:#0c2921;
+  --hero-bg:linear-gradient(110deg,#183931,#214b40);
+  --scrim:#030f0bbd;
 }
-
-/* Global Reset */
-*, *::before, *::after {
-  box-sizing: border-box;
-  -webkit-tap-highlight-color: transparent;
+[data-theme="obsidian"], [data-theme="celadon"] {
+  --gold:#dbb47a;
+  --sand:#352d25;
+  --sage:#1c342e;
+  --leaf:#9bd3ba;
+  --copper:#e6af86;
+  --clay:#372b25;
+  --rose:#e6a08b;
+  --blush:#392c27;
+  --success:#9ad6b1;
+  --danger:#ffad9a;
 }
-
-html {
-  height: 100%;
-  background-color: var(--bg-canvas);
-  color: var(--ink-1);
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  touch-action: manipulation;
+*, *::before, *::after { box-sizing:border-box }
+html { background:var(--paper); color:var(--ink); -webkit-text-size-adjust:100% }
+body { margin:0; font:15px/1.45 var(--sans); font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased }
+button, input, select { font:inherit; color:inherit; letter-spacing:inherit; border:none; background:none; border-radius:0; min-width:0; padding:0; margin:0; font-variant-numeric:tabular-nums }
+button, select, label.btn, summary, .setting, input[type="checkbox"] { cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent }
+button { appearance:none; -webkit-appearance:none; user-select:none; -webkit-user-select:none }
+button:disabled { opacity:.54; cursor:default }
+button:active:not(:disabled), label.btn:active { opacity:.75 }
+:focus-visible, label:has(.sr-only:focus-visible) { outline:2px solid var(--accent); outline-offset:2px }
+.hero :focus-visible { outline-color:var(--hero-ink); outline-offset:-2px }
+input::placeholder { color:var(--muted); opacity:1 }
+input, select { accent-color:var(--accent); font-size:16px }
+input:not([type="checkbox"]), select {
+  width:100%; height:46px; padding:0 11px; border:1px solid var(--border);
+  border-radius:12px; background:var(--surface);
 }
-
-body {
-  margin: 0;
-  min-height: 100dvh;
-  background: var(--bg-canvas-glow);
-  background-color: var(--bg-canvas);
-  background-attachment: fixed;
-  color: var(--ink-1);
-  overflow-x: hidden;
-  transition: background-color 0.3s var(--ease-snappy), color 0.3s var(--ease-snappy);
+input[type="checkbox"] { width:19px; height:19px; flex:none }
+svg { flex:none; vertical-align:middle }
+h1, h2, h3, p, dl { margin:0; overflow-wrap:anywhere }
+h2 { font-size:18px; line-height:1.4 }
+h3 { font-size:16px }
+b, strong { font-weight:600 }
+small, .muted { color:var(--muted); font-size:13px; line-height:1.58 }
+small { display:block }
+[hidden] { display:none !important }
+.sr-only { position:absolute !important; width:1px !important; height:1px !important; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
+.row, .between { display:flex; align-items:center; min-width:0 }
+.between { justify-content:space-between; gap:8px }
+.stack { display:flex; flex-direction:column; gap:14px; min-width:0 }
+.columns { display:flex; gap:10px; min-width:0 }
+.columns > * { flex:1; min-width:0 }
+.block { display:block; width:100% }
+.danger { color:var(--danger) !important }
+.primary, .btn, .chip, .link, .icon-btn, .setting {
+  display:inline-flex; align-items:center; justify-content:center; gap:6px; font-weight:600;
 }
-
-.paper-grain {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 999;
-  opacity: var(--grain-opacity);
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  background-size: 180px 180px;
+.link { color:var(--accent); min-height:44px; font-size:14px; flex-shrink:0 }
+.primary, .btn { border-radius:13px; font-size:15px; padding:0 15px; min-height:46px }
+.btn { background:var(--soft); color:var(--secondary) }
+.primary { background:var(--accent-fill); color:var(--accent-ink) }
+.icon-btn { width:44px; height:44px; color:var(--secondary); border-radius:14px; flex:none }
+.chip { font-weight:500; border-radius:10px; padding:0 13px; min-height:38px; color:var(--secondary); background:var(--soft); font-size:14px }
+.chip[aria-pressed="true"], .chip[aria-expanded="true"] { box-shadow:inset 0 0 0 1.5px var(--accent); color:var(--accent); font-weight:600 }
+.choices { display:flex; flex-wrap:wrap; gap:8px }
+.seg { display:flex; align-items:center; border-radius:13px; padding:3px; background:var(--soft); font-size:14px }
+.seg button { flex:1; min-height:34px; padding:0 14px; border-radius:10px; white-space:nowrap; color:var(--secondary) }
+.seg button[aria-pressed="true"] { background:var(--key); color:var(--ink); font-weight:600; box-shadow:0 1px 3px #0001 }
+@media (prefers-reduced-motion: reduce) {
+  *,*::before,*::after { transition:none !important; animation:none !important; scroll-behavior:auto !important }
 }
-
-button, input, textarea, select { font: inherit; color: inherit; }
-button { cursor: pointer; border: none; background: none; padding: 0; }
-input, textarea { font-size: 16px; }
-
-.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-.serif { font-family: var(--font-serif); }
-.tnum { font-variant-numeric: tabular-nums; }
-
-::-webkit-scrollbar { width: 5px; height: 5px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 99px; }
