@@ -1,24 +1,22 @@
-import { APP_VERSION, EDITIONS, CATEGORIES, PLATFORMS, PAYMENTS } from './constants.js?v=4.3';
-import { sound } from './sound.js?v=4.3';
+import { APP_VERSION, EDITIONS, CATEGORIES, PLATFORMS, PAYMENTS } from './constants.js?v=4.3.1';
+import { sound } from './sound.js?v=4.3.1';
 import {
   dayKey, onDay, shiftMonth, stripPeriod, validMoney, netTotal,
   installmentProgress, installmentDate, dueInstallments, dueTotal
-} from './finance.js?v=4.3';
-import { store, computeMonthSummary, previewImport, refundable, newSchedule, revisedSchedule } from './store.js?v=4.3';
-import { database, legacyFile } from './database.js?v=4.3';
-import { parseBackup } from './backup.js?v=4.3';
-import { parseSmartInput, purchaseCategory, isDelivery, parseBillCSV, platformOf } from './parser.js?v=4.3';
-import { exportReceiptPoster, exportMonthlyPoster } from './poster.js?v=4.3';
+} from './finance.js?v=4.3.1';
+import { store, computeMonthSummary, previewImport, refundable, newSchedule, revisedSchedule } from './store.js?v=4.3.1';
+import { database, legacyFile } from './database.js?v=4.3.1';
+import { parseBackup } from './backup.js?v=4.3.1';
+import { parseSmartInput, purchaseCategory, isDelivery, parseBillCSV, platformOf } from './parser.js?v=4.3.1';
+import { exportReceiptPoster, exportMonthlyPoster } from './poster.js?v=4.3.1';
 import {
   esc, money, monthOf, header, dock, preview, searchResults, renderLedgerView,
   renderInsightsView, renderCreditView, planStatus
-} from './views.js?v=4.3';
-import { renderSheet, suggestions, draftNumbers, displayAmount, scheduleHint, draftScheduleHint } from './sheets.js?v=4.3';
+} from './views.js?v=4.3.1';
+import { renderSheet, suggestions, draftNumbers, displayAmount, scheduleHint, draftScheduleHint } from './sheets.js?v=4.3.1';
 
 const $ = id => document.getElementById(id);
-const iosHome = window.top === window && (navigator.standalone === true ||
-  (matchMedia('(display-mode: standalone)').matches && CSS.supports('-webkit-touch-callout', 'none')));
-document.documentElement.classList.toggle('ios-home', iosHome);
+const iosHome = document.documentElement.classList.contains('ios-home');
 const scroller = iosHome ? document.querySelector('.app-shell') : window;
 const sheet = $('sheet');
 const panel = $('sheet-panel');
@@ -117,6 +115,7 @@ function drawSheet(keep = false) {
   const scroll = keep ? old?.scrollTop || 0 : 0;
   sheet.dataset.mode = ui.modal;
   panel.innerHTML = renderSheet(store.state, ui, draft, database.hasBackup);
+  if (ui.modal === 'settings') fitHomeWindow();
   if (!sheet.open) {
     sheet.showModal();
     document.documentElement.classList.add('modal-open');
@@ -155,6 +154,42 @@ function dismiss() {
     savedSearch = false;
     openSheet('search');
   } else closeSheet();
+}
+
+function fitHomeWindow() {
+  if (!iosHome) return;
+  const root = document.documentElement;
+  const { innerWidth: width, innerHeight: height, screen } = window;
+  if (!width || !height) return;
+  const top = parseFloat(getComputedStyle(document.body).paddingTop);
+  // Only compensate for the exact portrait status-bar shortfall. A keyboard
+  // shrinks visualViewport, and an iPad in split view has a narrower window.
+  const short = width < height && width <= 600 && Math.abs(screen.width - width) <= 1 &&
+    top > 0 && Math.abs(screen.height - height - top) <= 1;
+  root.classList.toggle('home-short', short);
+  const visible = height + 'px';
+  if (root.style.getPropertyValue('--home-visible') !== visible) root.style.setProperty('--home-visible', visible);
+  const note = $('home-size');
+  if (note) {
+    note.hidden = !short;
+    if (short) note.textContent = `当前可用高度 ${height} / ${screen.height} 点。若底部留白，可试试横屏后再转回竖屏。`;
+  }
+}
+
+// A Home Screen launch can change innerHeight without firing resize. Recheck
+// during the first two seconds only, including after a background restore.
+let homeTimer;
+function settleHomeWindow() {
+  if (!iosHome) return;
+  clearTimeout(homeTimer);
+  let pass = 0;
+  function check() {
+    if (document.hidden) return;
+    fitHomeWindow();
+    if (sheet.open) adjustViewport();
+    if (++pass <= 4) homeTimer = setTimeout(check, pass * 200);
+  }
+  check();
 }
 
 function adjustViewport() {
@@ -727,10 +762,14 @@ function events() {
       keypress(e.key === 'Backspace' ? 'BACK' : e.key);
     } else if (e.key === 'Enter' && e.target === panel) perform(submitDraft);
   });
-  window.visualViewport?.addEventListener('resize', adjustViewport);
+  const resize = () => { fitHomeWindow(); adjustViewport(); };
+  window.addEventListener('resize', resize);
+  if (iosHome) window.addEventListener('orientationchange', settleHomeWindow);
+  window.visualViewport?.addEventListener('resize', resize);
   window.visualViewport?.addEventListener('scroll', adjustViewport);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
-  window.addEventListener('pageshow', sync);
+  const resume = () => { settleHomeWindow(); sync(); };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) resume(); });
+  window.addEventListener('pageshow', resume);
   window.addEventListener('focus', sync);
   window.addEventListener('hashchange', () => {
     const shortcut = readShortcut();
@@ -852,6 +891,7 @@ async function checkUpdate() {
 }
 
 async function boot() {
+  fitHomeWindow();
   const shortcut = readShortcut();
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {
@@ -875,6 +915,7 @@ async function boot() {
   await recordDue(dayKey());
   ready = true;
   events();
+  settleHomeWindow();
   render();
   processShortcut(shortcut);
 }

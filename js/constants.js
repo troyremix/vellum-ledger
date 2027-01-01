@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v4.3';
+export const APP_VERSION = 'v4.3.1';
 
 export const PAYMENTS = {
   unknown: '未指定', wechat: '微信支付', alipay: '支付宝', credit: '信用卡',

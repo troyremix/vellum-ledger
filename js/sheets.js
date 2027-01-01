@@ -1,16 +1,16 @@
-import { APP_VERSION, EDITIONS, CATEGORIES, PAYMENTS, PLATFORMS, TYPES } from './constants.js?v=4.3';
+import { APP_VERSION, EDITIONS, CATEGORIES, PAYMENTS, PLATFORMS, TYPES } from './constants.js?v=4.3.1';
 import {
   cents, yuan, dayKey, onDay, makePlan, periodAmount, installmentProgress, netTotal,
   installmentDate, dueInstallments, dueTotal
-} from './finance.js?v=4.3';
-import { safeEvalArithmetic, itemParts, platformOf } from './parser.js?v=4.3';
-import { backupInfo } from './backup.js?v=4.3';
-import { computeMonthSummary, refundable, newSchedule } from './store.js?v=4.3';
+} from './finance.js?v=4.3.1';
+import { safeEvalArithmetic, itemParts, platformOf } from './parser.js?v=4.3.1';
+import { backupInfo } from './backup.js?v=4.3.1';
+import { computeMonthSummary, refundable, newSchedule } from './store.js?v=4.3.1';
 import {
   esc, money, dayLabel, monthOf, monthLabel, searchResults, renderCalendar, timeOf,
   afterPeriod, installmentItem, planProgress, nextPayment
-} from './views.js?v=4.3';
-import { icon } from './icons.js?v=4.3';
+} from './views.js?v=4.3.1';
+import { icon } from './icons.js?v=4.3.1';
 
 const closeButton = `<button class="icon-btn close" data-action="close-modal" aria-label="关闭">${icon('close', 21)}</button>`;
 const options = (list, current) => Object.entries(list).map(([k, v]) =>
@@ -291,6 +291,7 @@ function settings(state, ui, hasBackup) {
       <small>请替换旧版问号链接。只传必要文字，避免传整屏内容。链接片段仍可能出现在本机历史记录中。</small>
     </details>
     <button class="setting" data-action="force-refresh">素笺 ${APP_VERSION}<span>检查更新 ${icon('right', 16)}</span></button>
+    <small id="home-size" hidden></small>
     ${button('clear-all', '清空本机数据', 'danger')}
   </div>`;
 }

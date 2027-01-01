@@ -32,8 +32,8 @@ class Handler(SimpleHTTPRequestHandler):
         REQUESTS.append(unquote(self.path))
 
 
-def context(browser, size=(390, 844)):
-    ctx = browser.new_context(viewport={"width": size[0], "height": size[1]}, locale="zh-CN",
+def context(browser, size=(390, 844), *, screen=None):
+    ctx = browser.new_context(viewport={"width": size[0], "height": size[1]}, screen=screen, locale="zh-CN",
                               timezone_id="Asia/Shanghai", has_touch=True, is_mobile=True,
                               reduced_motion="reduce")
     ctx.set_default_timeout(5000)
@@ -84,7 +84,7 @@ def choose(p, field, value):
 
 
 def state(p):
-    return p.evaluate("async () => (await import('./js/store.js?v=4.3')).store.getState()")
+    return p.evaluate("async () => (await import('./js/store.js?v=4.3.1')).store.getState()")
 
 
 def test_record(browser):
@@ -768,7 +768,7 @@ def test_offline(browser):
         p.evaluate("navigator.serviceWorker.ready.then(() => true)")
         p.reload()
         p.wait_for_function("navigator.serviceWorker.controller !== null")
-        assert p.evaluate("caches.keys().then(keys=>keys.includes('vellum-ledger-v4.3'))")
+        assert p.evaluate("caches.keys().then(keys=>keys.includes('vellum-ledger-v4.3.1'))")
     finally:
         temp.shutdown()
         temp.server_close()
@@ -804,6 +804,7 @@ def test_ios_home_dock(browser):
     p = page(c, legacy=json.dumps(dict(LEGACY, transactions=[sample, *previous])))
 
     def check_bar(top, inset, expected):
+        p.wait_for_function("parseInt(document.documentElement.style.getPropertyValue('--home-visible')) === innerHeight")
         boxes = p.evaluate("""([top, bottom]) => {
           const root = document.documentElement;
           root.style.setProperty('--top', top + 'px');
@@ -870,6 +871,67 @@ def test_ios_home_dock(browser):
     c.close()
 
 
+def test_ios_short_window(browser):
+    # A real 956pt screen can start with just 894pt of web content. The
+    # 34pt bottom inset itself is normal. Keep screen and window distinct.
+    c = context(browser, (440, 894), screen={"width": 440, "height": 956})
+    c.add_init_script("""Object.defineProperty(navigator, 'standalone', {value:true});
+      document.addEventListener('readystatechange', () => {
+        if (document.readyState !== 'interactive') return;
+        const root = document.documentElement;
+        window.homeBeforeModules = root.classList.contains('ios-home');
+        root.style.setProperty('--top','62px');
+        root.style.setProperty('--inset-bottom','34px');
+      });""")
+    p = page(c)
+    assert p.evaluate("window.homeBeforeModules")
+    p.wait_for_function("document.documentElement.classList.contains('home-short')")
+
+    def check_layout(height, gap):
+        dims = p.evaluate("""() => {
+          const rect = s => document.querySelector(s).getBoundingClientRect();
+          const btn = rect('.dock-fab');
+          return [screen.height, innerHeight, rect('html').height, rect('body').height,
+                  rect('.app-shell').top, rect('.app-shell').bottom, rect('#dock').bottom,
+                  innerHeight - btn.bottom, scrollY];
+        }""")
+        expected = [956, height, 956, 956, 62, height - 63 - gap, height, gap, 0]
+        assert all(abs(a - b) <= 1 for a, b in zip(dims, expected)), dims
+
+    check_layout(894, 12)
+    p.locator(".dock-fab").tap()
+    tap(p, "8.5")
+    act(p, "submit-draft")
+    totals(p, 8.5)
+    act(p, "open-settings")
+    expect(p.locator("#home-size")).to_contain_text("894 / 956")
+    close(p)
+    check_layout(894, 12)
+
+    # The OS owns this transition. Simulate the space becoming available;
+    # resizing the document alone must never move a button outside the window.
+    p.evaluate("window.dispatchEvent(new Event('pageshow'))")
+    p.set_viewport_size({"width": 440, "height": 956})
+    p.wait_for_function("!document.documentElement.classList.contains('home-short')")
+    check_layout(956, 34)
+    totals(p, 8.5)
+    act(p, "open-settings")
+    expect(p.locator("#home-size")).to_be_hidden()
+    close(p)
+    p.locator(".dock-fab").tap()
+    expect(p.locator("#sheet")).to_be_visible()
+    close(p)
+    check_layout(956, 34)
+    c.close()
+
+    # A regular Safari tab has browser controls. Never stretch it to screen height.
+    c = context(browser, (440, 894), screen={"width": 440, "height": 956})
+    p = page(c)
+    assert not p.evaluate("document.documentElement.classList.contains('ios-home')")
+    expect(p.locator("#dock")).to_have_css("position", "fixed")
+    c.close()
+
+
 def test_responsive(browser):
     for size in [(320, 568), (375, 667), (390, 844), (430, 932), (820, 1180), (1180, 820), (844, 390)]:
         c = context(browser, size)
@@ -912,7 +974,7 @@ if __name__ == "__main__":
                          test_daily_chart, test_installments,
                          test_installment_status, test_scheduled_installments, test_midnight_installments, test_auto_catchup,
                          test_auto_concurrent_and_failure, test_shortcuts, test_offline, test_exports,
-                         test_concurrent_edits, test_ios_home_dock, test_responsive]:
+                         test_concurrent_edits, test_ios_home_dock, test_ios_short_window, test_responsive]:
                 case(browser)
                 assert not ERRORS, ERRORS
                 print("PASS", case.__name__, flush=True)

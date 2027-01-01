@@ -1,5 +1,5 @@
-import { cents, yuan, validMoney, makePlan, periodAmount } from './finance.js?v=4.3';
-import { PLATFORMS, TYPES } from './constants.js?v=4.3';
+import { cents, yuan, validMoney, makePlan, periodAmount } from './finance.js?v=4.3.1';
+import { PLATFORMS, TYPES } from './constants.js?v=4.3.1';
 
 const CATEGORY_RULES = [
   { id: 'coffee', kw: ['美式', '拿铁', '瑞幸', '星巴克', 'manner', '霸王茶姬', '喜茶', '奈雪', '蜜雪', '茶百道', '一点点', '古茗', '咖啡', '奶茶', '茶饮', '库迪', 'seesaw', 'peets'] },

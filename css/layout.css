@@ -35,15 +35,28 @@
 }
 .dock-fab svg { stroke-width:2.2 }
 
-/* In an iOS Home Screen window keep navigation in the last grid row.
-   A bottom-fixed layer can retain a stale offset on launch or resume. */
+/* On a portrait Home Screen launch 100%, 100dvh and innerHeight can all
+   be one status bar short. Size BOTH roots to the large viewport so WebKit
+   can expand the window. See https://bugs.webkit.org/show_bug.cgi?id=313800 */
+html.ios-home, .ios-home body {
+  height:100vh; min-height:var(--home-min); overflow:hidden;
+}
 html.ios-home {
+  --home-visible:100dvh;
+  --home-min:var(--home-visible);
+  --home-overhang:calc(max(100vh,var(--home-min)) - var(--home-visible));
   --dock-height:calc(63px + var(--dock-padding));
-  height:100%; overflow:hidden;
+}
+/* If iOS still owns the bottom strip, it already covers the home indicator.
+   Keep the buttons inside the window while the roots request full height. */
+html.ios-home.home-short {
+  --home-min:calc(var(--home-visible) + var(--top));
+  --dock-padding:12px;
+  background:var(--surface);
 }
 .ios-home body {
   display:grid; grid-template-rows:minmax(0,1fr) auto; position:relative;
-  height:100%; height:max(100%,100dvh); padding-top:var(--top); overflow:hidden;
+  padding-block:var(--top) var(--home-overhang); background:var(--paper);
 }
 .ios-home .app-shell {
   width:100%; min-height:0; margin-block:0; padding-block:0 24px;
@@ -51,7 +64,7 @@ html.ios-home {
 }
 .ios-home .dock-wrap { position:static; background:var(--surface) }
 .ios-home .dock-bar { padding-top:12px }
-.ios-home body > #island-toast { position:absolute }
+.ios-home body > #island-toast { position:absolute; bottom:calc(var(--dock-height) + var(--home-overhang) + 10px) }
 
 /* Daily total and current month stay together, with no chart to decode. */
 .hero { isolation:isolate; position:relative; padding:7px 2px 5px; color:var(--ink) }
